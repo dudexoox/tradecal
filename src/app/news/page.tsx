@@ -16,6 +16,7 @@ import {
   type CalendarEvent,
 } from "@/lib/news-calendar";
 import {
+  getHeadlineStatus,
   getHeadlines,
   getMacroSnapshot,
   providerConfigured,
@@ -33,6 +34,7 @@ type Search = {
   syncError?: string;
   refreshed?: string;
   refreshError?: string;
+  refreshSkipped?: string;
 };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -79,7 +81,17 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
   const view = sp.view === "calendar" ? "calendar" : "list";
 
   /* The provider's own data, cached so its daily allowance is not spent. */
-  const [macro, headlines] = await Promise.all([getMacroSnapshot(), getHeadlines()]);
+  const [macro, headlines, headlineStatus] = await Promise.all([
+    getMacroSnapshot(),
+    getHeadlines(),
+    getHeadlineStatus(),
+  ]);
+
+  /* The panel is as fresh as its oldest row. */
+  const providerFetchedAt =
+    macro.length > 0
+      ? macro.reduce((oldest, item) => (item.fetchedAt < oldest ? item.fetchedAt : oldest), macro[0].fetchedAt)
+      : (headlines[0]?.fetchedAt ?? null);
 
   /*
    * The refresh runs after the page is sent, so a slow provider never holds
@@ -153,7 +165,13 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
       {sp.refreshError && (
         <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-[#e8c98a] bg-[#fdf8ec] px-4 py-3 text-xs text-[#b07d17]">
           <Icon name="info" size={15} />
-          {providerName()} did not answer — the daily request allowance may be used up. The data on the page is the last that was fetched.
+          {providerName()} was not asked again — the daily request allowance is used up. The data on the page is the last that was fetched.
+        </div>
+      )}
+      {sp.refreshSkipped && (
+        <div role="status" className="mb-5 flex items-center gap-2 rounded-lg border border-line bg-panel-2 px-4 py-3 text-xs text-muted">
+          <Icon name="info" size={15} />
+          {providerName()} was asked a few minutes ago, so nothing was fetched. The data on the page is current.
         </div>
       )}
       {sp.syncError && (
@@ -192,8 +210,8 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
             macro={macro}
             headlines={headlines}
             providerName={providerName()}
-            headlinesUnavailable={providerConfigured() && headlines.length === 0}
-            fetchedAt={macro[0]?.fetchedAt ?? headlines[0]?.fetchedAt ?? null}
+            headlineState={headlineStatus.state}
+            fetchedAt={providerFetchedAt}
           />
           {/* high impact alerts */}
           {alerts.length > 0 && (

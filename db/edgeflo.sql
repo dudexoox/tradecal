@@ -87,6 +87,15 @@ create table if not exists news_articles (
 create unique index if not exists news_articles_url_uq on news_articles(url);
 create index if not exists news_articles_published_idx on news_articles(published_at);
 
+-- The provider's own bookkeeping: how much of the daily request allowance is
+-- used and what the provider answered the last time it was asked for
+-- headlines. No user data — the allowance belongs to the API key.
+create table if not exists news_provider_state (
+  key text primary key,
+  value text,
+  updated_at timestamptz not null default now()
+);
+
 /* --------------------------------- floai ------------------------------------ */
 
 create table if not exists floai_conversations (

@@ -128,7 +128,8 @@ export async function syncNewsCalendar() {
  * Asks the provider for the latest published data.
  *
  * The free tier allows only a handful of requests a day, so the cached
- * values are kept and only the stale ones are fetched again.
+ * values are kept and only the stale ones are fetched again. When the
+ * provider was asked very recently, nothing is spent and the page says so.
  */
 export async function refreshNewsData() {
   await requireUser();
@@ -136,5 +137,6 @@ export async function refreshNewsData() {
 
   revalidatePath("/", "layout");
   if (result.limited) redirect("/news?refreshError=1");
+  if (result.refreshed === 0 && result.headlines === 0) redirect("/news?refreshSkipped=1");
   redirect("/news?refreshed=1");
 }

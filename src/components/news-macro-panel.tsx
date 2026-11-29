@@ -146,13 +146,14 @@ export function NewsMacroPanel({
   macro,
   headlines,
   providerName,
-  headlinesUnavailable,
+  headlineState,
   fetchedAt,
 }: {
   macro: MacroSnapshot[];
   headlines: HeadlineSnapshot[];
   providerName: string;
-  headlinesUnavailable: boolean;
+  /** What the provider answered the last time it was asked for headlines. */
+  headlineState: "unknown" | "ok" | "unavailable" | "rate_limited";
   fetchedAt: Date | null;
 }) {
   if (macro.length === 0 && headlines.length === 0) return null;
@@ -252,14 +253,19 @@ export function NewsMacroPanel({
         </div>
       )}
 
-      {headlinesUnavailable && macro.length > 0 && (
+      {headlineState === "unavailable" && macro.length > 0 && (
         <p className="border-t border-line px-5 py-3 text-[10px] leading-relaxed text-dim">
           The published macro data above is on the free plan. Headlines and sentiment need a premium
           Alpha Vantage key — set <code className="text-muted">ALPHAVANTAGE_API_KEY</code> to a premium
           key and refresh.
         </p>
       )}
-    </section>
+      {headlineState === "rate_limited" && macro.length > 0 && (
+        <p className="border-t border-line px-5 py-3 text-[10px] leading-relaxed text-dim">
+          The provider stopped answering — its daily request allowance is used up. The data above is
+          the last that was fetched; it will be asked again later.
+        </p>
+      )}    </section>
   );
 }
 

@@ -243,13 +243,22 @@ function parseAvTimestamp(raw: unknown): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+/** The headlines the provider published, and why a call came back empty. */
+export type AvHeadlineResult = {
+  ok: boolean;
+  /** Set when the call failed. */
+  failure?: AvFailure;
+  headlines: AvHeadline[];
+};
+
 /**
  * Fetches the latest headlines.
  *
- * The news and sentiment endpoint is a premium function, so this returns an
- * empty list on a free key — the macro data above still works there.
+ * The news and sentiment endpoint is a premium function, so this comes back
+ * empty on a free key — the macro data above still works there. The reason is
+ * reported back so the caller can stop asking.
  */
-export async function fetchHeadlines(key: string, limit = 20): Promise<AvHeadline[]> {
+export async function fetchHeadlines(key: string, limit = 20): Promise<AvHeadlineResult> {
   const url = new URL(BASE_URL);
   url.searchParams.set("function", "NEWS_SENTIMENT");
   url.searchParams.set("sort", "LATEST");
@@ -268,12 +277,13 @@ export async function fetchHeadlines(key: string, limit = 20): Promise<AvHeadlin
     });
     clearTimeout(timer);
 
-    if (!response.ok) return [];
+    if (!response.ok) return { ok: false, failure: "unavailable", headlines: [] };
     const payload = (await response.json()) as Record<string, unknown>;
-    if (readFailure(payload)) return [];
+    const failure = readFailure(payload);
+    if (failure) return { ok: false, failure, headlines: [] };
 
     const feed = payload.feed;
-    if (!Array.isArray(feed)) return [];
+    if (!Array.isArray(feed)) return { ok: true, headlines: [] };
 
     const headlines: AvHeadline[] = [];
     for (const item of feed) {
@@ -319,8 +329,8 @@ export async function fetchHeadlines(key: string, limit = 20): Promise<AvHeadlin
       });
     }
 
-    return headlines;
+    return { ok: true, headlines };
   } catch {
-    return [];
+    return { ok: false, failure: "unavailable", headlines: [] };
   }
 }

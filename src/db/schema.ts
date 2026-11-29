@@ -802,8 +802,24 @@ export const newsArticles = pgTable(
   ],
 );
 
+/**
+ * The provider's own bookkeeping — how much of the daily allowance is used,
+ * and what the provider answered the last time it was asked for headlines.
+ *
+ * There is no user data here either: the allowance belongs to the key, not
+ * to a trader.
+ */
+export const newsProviderState = pgTable("news_provider_state", {
+  /** What the entry is about, e.g. "daily" or "headlines". */
+  key: text("key").primaryKey(),
+  /** The entry itself, stored as JSON. */
+  value: text("value"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type NewsMacro = typeof newsMacro.$inferSelect;
 export type NewsArticle = typeof newsArticles.$inferSelect;
+export type NewsProviderState = typeof newsProviderState.$inferSelect;
 
 /* --------------------------------- floai ------------------------------------ */
 
