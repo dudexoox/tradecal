@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { accounts, tradingGoals } from "@/db/schema";
 import type { FormState } from "./actions";
 import { requireUser } from "@/lib/auth";
+import { isValidTimeZone, parseHhMm } from "@/lib/guardrails";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
@@ -48,6 +49,8 @@ export async function saveGoals(_prev: FormState, fd: FormData): Promise<FormSta
   if (maxLossLimit.error) return { error: maxLossLimit.error };
   const maxRiskPerTrade = amount(fd, "maxRiskPerTrade", "Risk per trade");
   if (maxRiskPerTrade.error) return { error: maxRiskPerTrade.error };
+  const maxDailyProfit = amount(fd, "maxDailyProfit", "Max daily profit");
+  if (maxDailyProfit.error) return { error: maxDailyProfit.error };
 
   const riskPct = num(fd, "maxRiskPerTradePct");
   if (riskPct !== null && (Number.isNaN(riskPct) || riskPct < 0 || riskPct > 100))
@@ -64,6 +67,23 @@ export async function saveGoals(_prev: FormState, fd: FormData): Promise<FormSta
   if (warnRaw !== null && (Number.isNaN(warnRaw) || warnRaw < 10 || warnRaw > 100))
     return { error: "The warning threshold must be between 10 and 100%." };
 
+  /* ---------------------------- trading restrictions ---------------------------- */
+  const tradingWindowEnabled = fd.get("tradingWindowEnabled") === "on";
+  const tradingWindowStart = str(fd, "tradingWindowStart") || null;
+  const tradingWindowEnd = str(fd, "tradingWindowEnd") || null;
+  const tradingWindowTz = str(fd, "tradingWindowTz") || "UTC";
+
+  if (tradingWindowEnabled) {
+    if (parseHhMm(tradingWindowStart) === null || parseHhMm(tradingWindowEnd) === null)
+      return { error: "The trading window needs a start and an end time (HH:MM)." };
+    if (!isValidTimeZone(tradingWindowTz)) return { error: "Choose a valid timezone." };
+  }
+
+  const newsBlockEnabled = fd.get("newsBlockEnabled") === "on";
+  const newsBlockRaw = num(fd, "newsBlockMinutes");
+  if (newsBlockEnabled && (newsBlockRaw === null || Number.isNaN(newsBlockRaw) || newsBlockRaw < 0 || newsBlockRaw > 1440))
+    return { error: "The news block must be between 0 and 1440 minutes." };
+
   const values = {
     profitTarget: profitTarget.value,
     dailyLossLimit: dailyLossLimit.value,
@@ -73,6 +93,13 @@ export async function saveGoals(_prev: FormState, fd: FormData): Promise<FormSta
     maxTradesPerDay: tradesRaw === null ? null : Math.round(tradesRaw),
     maxOpenTrades: openRaw === null ? null : Math.round(openRaw),
     warnAtPct: warnRaw === null ? 80 : Math.round(warnRaw * 100) / 100,
+    maxDailyProfit: maxDailyProfit.value,
+    tradingWindowEnabled,
+    tradingWindowStart: tradingWindowEnabled ? tradingWindowStart : null,
+    tradingWindowEnd: tradingWindowEnabled ? tradingWindowEnd : null,
+    tradingWindowTz: tradingWindowEnabled ? tradingWindowTz : null,
+    newsBlockEnabled,
+    newsBlockMinutes: newsBlockEnabled && newsBlockRaw !== null && !Number.isNaN(newsBlockRaw) ? Math.round(newsBlockRaw) : null,
   };
 
   await db

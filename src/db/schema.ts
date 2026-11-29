@@ -25,6 +25,10 @@ export type TradeDirection = (typeof TRADE_DIRECTIONS)[number];
 export const MOODS = ["calm", "focused", "confident", "anxious", "frustrated", "tired"] as const;
 export type Mood = (typeof MOODS)[number];
 
+/** How good the setup was, the way EdgeFlo grades it after the fact. */
+export const SETUP_QUALITIES = ["A", "B", "C", "D", "F"] as const;
+export type SetupQuality = (typeof SETUP_QUALITIES)[number];
+
 export const accounts = pgTable(
   "accounts",
   {
@@ -94,6 +98,10 @@ export const trades = pgTable(
     externalId: text("external_id"),
     /** The playbook strategy this trade was taken with. */
     strategyId: integer("strategy_id").references(() => strategies.id, { onDelete: "set null" }),
+    /** Did the trader follow the plan for this trade? Drives the plan-follow rate. */
+    planFollowed: boolean("plan_followed"),
+    /** Setup quality grade: A, B, C, D or F. */
+    setupQuality: text("setup_quality").$type<SetupQuality>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -289,6 +297,17 @@ export const strategies = pgTable(
     invalidation: text("invalidation"),
     /** Take-profit plan. */
     target: text("target"),
+    /* ---- Edge trade-plan sections ---- */
+    /** Step-by-step charting process the trader follows before the session. */
+    chartingProcess: text("charting_process"),
+    /** Rules that govern the trade while it is open. */
+    managementRules: text("management_rules"),
+    /** What has to happen for the trade to be closed. */
+    exitCriteria: text("exit_criteria"),
+    /** Free-form notes carried between sessions. */
+    tradingNotes: text("trading_notes"),
+    /** Which bundled preset the plan was created from. */
+    presetKey: text("preset_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -456,6 +475,16 @@ export const tradingGoals = pgTable(
     maxTradesPerDay: integer("max_trades_per_day"),
     /** Maximum number of trades allowed open at the same time. */
     maxOpenTrades: integer("max_open_trades"),
+    /** Maximum profit allowed in a single day — reached, the day is over. */
+    maxDailyProfit: numeric("max_daily_profit", { precision: 14, scale: 2, mode: "number" }),
+    /** Trading window: the only hours the trader is allowed to trade. */
+    tradingWindowEnabled: boolean("trading_window_enabled").notNull().default(false),
+    tradingWindowStart: text("trading_window_start"),
+    tradingWindowEnd: text("trading_window_end"),
+    tradingWindowTz: text("trading_window_tz"),
+    /** No trading around high-impact news. */
+    newsBlockEnabled: boolean("news_block_enabled").notNull().default(false),
+    newsBlockMinutes: integer("news_block_minutes"),
     /** Percentage of a limit at which a warning appears. */
     warnAtPct: numeric("warn_at_pct", { precision: 5, scale: 2, mode: "number" }).notNull().default(80),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -627,6 +656,250 @@ export const tradeTemplates = pgTable(
 );
 
 export type TradeTemplate = typeof tradeTemplates.$inferSelect;
+
+/* ------------------------------ edge: plan review ----------------------------- */
+
+/** A plan marked as reviewed for one trading day. */
+export const strategyReviews = pgTable(
+  "strategy_reviews",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    strategyId: integer("strategy_id")
+      .notNull()
+      .references(() => strategies.id, { onDelete: "cascade" }),
+    /** The trading day the review belongs to. */
+    reviewDate: date("review_date").notNull(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }).notNull().defaultNow(),
+    notes: text("notes"),
+  },
+  (t) => [
+    index("strategy_reviews_user_idx").on(t.userId),
+    uniqueIndex("strategy_reviews_user_strategy_date_uq").on(t.userId, t.strategyId, t.reviewDate),
+  ],
+);
+
+/** One plan marked as reviewed for one trading day. */
+export type StrategyReview = typeof strategyReviews.$inferSelect;
+
+/* --------------------------------- news ------------------------------------- */
+
+export const NEWS_IMPACTS = ["high", "medium", "low"] as const;
+export type NewsImpact = (typeof NEWS_IMPACTS)[number];
+
+export const NEWS_SOURCES = ["manual", "bundle", "provider"] as const;
+export type NewsSource = (typeof NEWS_SOURCES)[number];
+
+/** The currencies the trader watches for economic releases. */
+export const newsWatchlist = pgTable(
+  "news_watchlist",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    symbol: text("symbol").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("news_watchlist_user_idx").on(t.userId),
+    uniqueIndex("news_watchlist_user_symbol_uq").on(t.userId, t.symbol),
+  ],
+);
+
+/** One economic event on the calendar. */
+export const newsEvents = pgTable(
+  "news_events",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    title: text("title").notNull(),
+    currency: text("currency").notNull(),
+    impact: text("impact").$type<NewsImpact>().notNull().default("medium"),
+    eventAt: timestamp("event_at", { withTimezone: true }).notNull(),
+    forecast: numeric("forecast", { precision: 18, scale: 5, mode: "number" }),
+    previous: numeric("previous", { precision: 18, scale: 5, mode: "number" }),
+    actual: numeric("actual", { precision: 18, scale: 5, mode: "number" }),
+    source: text("source").$type<NewsSource>().notNull().default("manual"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("news_events_user_time_idx").on(t.userId, t.eventAt),
+    uniqueIndex("news_events_user_event_uq").on(t.userId, t.eventAt, t.title),
+  ],
+);
+
+/** One economic event on the calendar. */
+export type NewsEvent = typeof newsEvents.$inferSelect;
+
+/* --------------------------------- floai ------------------------------------ */
+
+export const floaiConversations = pgTable(
+  "floai_conversations",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    title: text("title").notNull().default("New conversation"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("floai_conversations_user_idx").on(t.userId)],
+);
+
+/** One conversation with the coach. */
+export type FloaiConversation = typeof floaiConversations.$inferSelect;
+
+export const FLOAI_ROLES = ["user", "assistant"] as const;
+export type FloaiRole = (typeof FLOAI_ROLES)[number];
+
+export const floaiMessages = pgTable(
+  "floai_messages",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    conversationId: integer("conversation_id")
+      .notNull()
+      .references(() => floaiConversations.id, { onDelete: "cascade" }),
+    role: text("role").$type<FloaiRole>().notNull(),
+    content: text("content").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("floai_messages_user_idx").on(t.userId),
+    index("floai_messages_conversation_idx").on(t.conversationId),
+  ],
+);
+
+/** One message inside a conversation. */
+export type FloaiMessage = typeof floaiMessages.$inferSelect;
+
+/** A saved piece of coaching, generated from the trader's own numbers. */
+export const floaiInsights = pgTable(
+  "floai_insights",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    accountId: integer("account_id").references(() => accounts.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    severity: text("severity").notNull().default("info"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("floai_insights_user_idx").on(t.userId)],
+);
+
+/** One saved piece of coaching. */
+export type FloaiInsight = typeof floaiInsights.$inferSelect;
+
+/* ------------------------------- sanctuary ---------------------------------- */
+
+/** One finished breathing or meditation session. */
+export const sanctuarySessions = pgTable(
+  "sanctuary_sessions",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    sessionKey: text("session_key").notNull(),
+    minutes: integer("minutes").notNull(),
+    moodBefore: text("mood_before"),
+    moodAfter: text("mood_after"),
+    note: text("note"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [index("sanctuary_sessions_user_idx").on(t.userId)],
+);
+
+/* -------------------------------- academy ----------------------------------- */
+
+/** One completed lesson. */
+export const academyProgress = pgTable(
+  "academy_progress",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    courseKey: text("course_key").notNull(),
+    lessonKey: text("lesson_key").notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("academy_progress_user_idx").on(t.userId),
+    uniqueIndex("academy_progress_user_lesson_uq").on(t.userId, t.lessonKey),
+  ],
+);
+
+/* --------------------------- notebook: folders & notes ----------------------- */
+
+/** A folder in the notebook. */
+export type NotebookFolder = typeof notebookFolders.$inferSelect;
+
+/** A free-form note. */
+export type NotebookNote = typeof notebookNotes.$inferSelect;
+
+/** A reusable note template. */
+export type NotebookTemplate = typeof notebookTemplates.$inferSelect;
+
+export const notebookFolders = pgTable(
+  "notebook_folders",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#0781fe"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("notebook_folders_user_idx").on(t.userId),
+    uniqueIndex("notebook_folders_user_name_uq").on(t.userId, t.name),
+  ],
+);
+
+/** A free-form note. Unlike reflections, notes are not tied to a date. */
+export const notebookNotes = pgTable(
+  "notebook_notes",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    folderId: integer("folder_id").references(() => notebookFolders.id, { onDelete: "set null" }),
+    title: text("title").notNull(),
+    content: text("content").notNull().default(""),
+    pinned: boolean("pinned").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("notebook_notes_user_idx").on(t.userId),
+    index("notebook_notes_folder_idx").on(t.folderId),
+  ],
+);
+
+/** A reusable note template. */
+export const notebookTemplates = pgTable(
+  "notebook_templates",
+  {
+    id: serial("id").primaryKey(),
+    /** Owning Supabase Auth user. */
+    userId: uuid("user_id").notNull(),
+    name: text("name").notNull(),
+    content: text("content").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("notebook_templates_user_idx").on(t.userId),
+    uniqueIndex("notebook_templates_user_name_uq").on(t.userId, t.name),
+  ],
+);
 
 export const accountsRelations = relations(accounts, ({ many }) => ({
   trades: many(trades),

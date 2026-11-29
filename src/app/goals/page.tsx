@@ -4,8 +4,10 @@ import { GoalsForm } from "@/components/goals-form";
 import { Icon } from "@/components/icons";
 import { Empty, PageTitle, Pnl, SectionTitle, Stat } from "@/components/ui";
 import { getActiveAccount, getGoals, getTrades } from "@/lib/data";
-import { fmtDateShort, fmtMoney, fmtPct } from "@/lib/format";
+import { dayKey, fmtDateShort, fmtMoney, fmtPct } from "@/lib/format";
 import { computeGoalStatus, goalWarnings, resolveGoals } from "@/lib/goals";
+import { computeTradingLock, evaluateNewsBlock, evaluateTradingWindow } from "@/lib/guardrails";
+import { getCalendarWindow, newsBlockWindowDays } from "@/lib/news-calendar-window";
 import { computeStats, effectiveTime } from "@/lib/stats";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +23,22 @@ export default async function GoalsPage() {
       />
     );
 
+  const now = new Date();
+
   const [trades, goalRow] = await Promise.all([getTrades(account.id), getGoals(account.id)]);
+
+  const blockMinutes = goalRow?.newsBlockMinutes ?? 0;
+
+  /*
+   * The window reaches back as far as the block does, so a release that
+   * happened before midnight is still counted while its block is running.
+   */
+  const calendar = await getCalendarWindow(
+    newsBlockWindowDays(blockMinutes),
+    trades.map((trade) => trade.symbol),
+    new Date(now.getTime() - blockMinutes * 60_000),
+  );
+  const news = calendar.events;
 
   const goals = resolveGoals(account, goalRow);
   const statuses = computeGoalStatus(account, goals, trades);
@@ -44,11 +61,32 @@ export default async function GoalsPage() {
 
   const todayStatus = statuses.find((status) => status.key === "dailyLoss");
 
+  /* ------------------------- trading restrictions & lock ------------------------ */
+  const restrictions = {
+    tradingWindowEnabled: goalRow?.tradingWindowEnabled ?? false,
+    tradingWindowStart: goalRow?.tradingWindowStart ?? null,
+    tradingWindowEnd: goalRow?.tradingWindowEnd ?? null,
+    tradingWindowTz: goalRow?.tradingWindowTz ?? null,
+    newsBlockEnabled: goalRow?.newsBlockEnabled ?? false,
+    newsBlockMinutes: goalRow?.newsBlockMinutes ?? null,
+  };
+  const window = evaluateTradingWindow(restrictions, now);
+  const newsBlock = evaluateNewsBlock(restrictions, news, now);
+  const todayTrades = trades.filter((trade) => dayKey(effectiveTime(trade)) === dayKey(now));
+  const todayPnl = todayTrades.reduce((sum, trade) => sum + trade.pnl, 0);
+  const lock = computeTradingLock({
+    window,
+    news: newsBlock,
+    lossLimitHit: goals.dailyLossLimit > 0 && -todayPnl >= goals.dailyLossLimit,
+    profitTargetHit: goalRow?.maxDailyProfit != null && goalRow.maxDailyProfit > 0 && todayPnl >= goalRow.maxDailyProfit,
+    tradesLimitHit: goals.maxTradesPerDay !== null && todayTrades.length >= goals.maxTradesPerDay,
+  });
+
   return (
     <>
       <PageTitle
-        title="Goals & risk limits"
-        subtitle={`The guardrails for ${account.name}. Rules first, results second.`}
+        title="Guardrails"
+        subtitle={`The rules that protect ${account.name}. Rules first, results second.`}
         action={
           <Link href="/trades" className="btn-ghost">
             <Icon name="list" size={15} />
@@ -90,6 +128,68 @@ export default async function GoalsPage() {
           <Link href="/goals#limits" className="text-link shrink-0 text-[11px]">
             Adjust limits<Icon name="arrow" size={12} />
           </Link>
+        </section>
+
+        {/* ---------------------------- trading restrictions ------------------------- */}
+        <section className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <div
+            className={`card flex flex-wrap items-center gap-4 px-5 py-4 ${
+              lock.locked ? "border-down/25 bg-down/4" : "border-up/20 bg-up/4"
+            }`}
+          >
+            <span
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                lock.locked ? "bg-down/10 text-down" : "bg-up/8 text-up"
+              }`}
+            >
+              <Icon name={lock.locked ? "info" : "checkCircle"} size={18} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold">{lock.locked ? "Trading is locked right now" : "Trading is open"}</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                {lock.locked ? lock.reasons.join(" · ") : "No guardrail is in the way. Keep it that way."}
+              </p>
+            </div>
+            <span className="num shrink-0 rounded-md border border-line bg-panel-2 px-2 py-1 text-[10px] text-muted">
+              {todayTrades.length}
+              {goals.maxTradesPerDay !== null ? ` / ${goals.maxTradesPerDay}` : ""} trades used
+            </span>
+          </div>
+
+          <div className="card px-5 py-4">
+            <div className="flex flex-wrap items-center gap-x-10 gap-y-4">
+              <div className="min-w-[190px] flex-1">
+                <p className="text-[10px] uppercase tracking-[0.1em] text-dim">Trading window</p>
+                <p className="mt-1.5 text-xs font-medium">
+                  {window.startMinutes === null
+                    ? "No window set"
+                    : `${String(Math.floor(window.startMinutes / 60)).padStart(2, "0")}:${String(
+                        window.startMinutes % 60,
+                      ).padStart(2, "0")} – ${String(Math.floor((window.endMinutes ?? 0) / 60)).padStart(2, "0")}:${String(
+                        (window.endMinutes ?? 0) % 60,
+                      ).padStart(2, "0")}`}
+                </p>
+                <p className="mt-1 text-[10px] text-muted">
+                  {window.startMinutes === null
+                    ? "Trade any time."
+                    : `${restrictions.tradingWindowTz ?? "UTC"} · now ${window.localTime}${window.open ? " · open" : " · closed"}`}
+                </p>
+              </div>
+              <div className="min-w-[190px] flex-1">
+                <p className="text-[10px] uppercase tracking-[0.1em] text-dim">News block</p>
+                <p className="mt-1.5 text-xs font-medium">
+                  {restrictions.newsBlockEnabled ? `${restrictions.newsBlockMinutes ?? 0} min before & after` : "Off"}
+                </p>
+                <p className="mt-1 text-[10px] text-muted">
+                  {newsBlock.blocked
+                    ? newsBlock.reason
+                    : newsBlock.event
+                      ? `Trading blocked in ${newsBlock.startsInMinutes ?? 0} min — ${newsBlock.event.title}${newsBlock.event.source === "bundled" ? " (indicative time)" : ""}.`
+                      : "No high-impact release nearby."}
+                </p>
+              </div>
+            </div>
+          </div>
         </section>
 
         {/* -------------------------------- metrics ------------------------------- */}

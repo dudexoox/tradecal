@@ -9,6 +9,7 @@ import { fmtR } from "@/lib/format";
 import { Icon } from "./icons";
 import { CriteriaChecklist } from "./criteria-checklist";
 import { TagPicker } from "./tag-picker";
+import { TradingLockNotice, type TradeLock } from "./trading-lock-notice";
 
 // Kept local so this client bundle never imports the server-side upload module.
 const ACCEPT = "image/png,image/jpeg,image/webp";
@@ -39,8 +40,10 @@ export type TradeGuardrails = {
   maxRiskPerTrade: number | null;
 };
 
-export function TradeForm({action,trade,accountId,setups,symbols,strategies,allTags,cancelHref,submitLabel,defaultTime="",openTime,closeTime,defaults,guardrails}:{action:(prev:FormState,fd:FormData)=>Promise<FormState>;trade?:Trade&{tags?:TradeTag[]};accountId:number;setups:string[];symbols:string[];strategies:StrategyOption[];allTags:TradeTag[];cancelHref:string;submitLabel:string;defaultTime?:string;openTime?:string;closeTime?:string;defaults?:TradeDefaults;guardrails?:TradeGuardrails;}) {
+export function TradeForm({action,trade,accountId,setups,symbols,strategies,allTags,cancelHref,submitLabel,defaultTime="",openTime,closeTime,defaults,guardrails,lock}:{action:(prev:FormState,fd:FormData)=>Promise<FormState>;trade?:Trade&{tags?:TradeTag[]};accountId:number;setups:string[];symbols:string[];strategies:StrategyOption[];allTags:TradeTag[];cancelHref:string;submitLabel:string;defaultTime?:string;openTime?:string;closeTime?:string;defaults?:TradeDefaults;guardrails?:TradeGuardrails;lock?:TradeLock & {todayTrades:number;maxTradesPerDay:number|null};}) {
   const [state,formAction,pending]=useActionState(action,null);
+  const [lockOverridden,setLockOverridden]=useState(false);
+  const locked=Boolean(lock?.locked)&&!lockOverridden;
   const [direction,setDirection]=useState<"long"|"short">(trade?.direction??defaults?.direction??"long");
   const [rating,setRating]=useState(trade?.rating??0);
   const [strategyId,setStrategyId]=useState<string>(trade?.strategyId?String(trade.strategyId):defaults?.strategyId?String(defaults.strategyId):"");
@@ -56,6 +59,8 @@ export function TradeForm({action,trade,accountId,setups,symbols,strategies,allT
   const [exit,setExit]=useState(trade?.exitPrice!=null?String(trade.exitPrice):"");
   const [risk,setRisk]=useState(trade?.riskAmount!=null?String(trade.riskAmount):defaults?.riskAmount!=null?String(defaults.riskAmount):"");
   const [pnl,setPnl]=useState(trade?.pnl!=null?String(trade.pnl):"");
+  const [planFollowed,setPlanFollowed]=useState(trade?.planFollowed===true?"yes":trade?.planFollowed===false?"no":"");
+  const [setupQuality,setSetupQuality]=useState<string>(trade?.setupQuality??"");
 
   const chosen=strategies.find((s)=>String(s.id)===strategyId);
   const entryN=Number(entry),stopN=Number(stop),targetN=Number(target),exitN=Number(exit),riskN=Number(risk),pnlN=Number(pnl);
@@ -80,6 +85,8 @@ export function TradeForm({action,trade,accountId,setups,symbols,strategies,allT
 
   return <form action={formAction} className="card overflow-hidden">
     <input type="hidden" name="accountId" value={accountId}/><input type="hidden" name="direction" value={direction}/><input type="hidden" name="rating" value={rating||""}/>
+    <input type="hidden" name="planFollowed" value={planFollowed}/><input type="hidden" name="setupQuality" value={setupQuality}/>
+    {lock&&<div className="px-6 pt-5"><TradingLockNotice lock={lock} todayTrades={lock.todayTrades} maxTradesPerDay={lock.maxTradesPerDay} onOverride={setLockOverridden}/></div>}
     <div className="flex items-center gap-2.5 border-b border-line px-6 py-4"><Icon name="list" size={17} className="text-brand"/><h2 className="text-sm font-semibold">Trade details</h2><span className="ml-auto hidden text-[10px] text-muted sm:inline">The numbers are just the beginning.</span></div>
     <div className="grid gap-5 p-6 sm:grid-cols-2">
       <div><label className="label" htmlFor="symbol">Symbol <span className="text-brand">*</span></label><input id="symbol" name="symbol" list="symbols" required maxLength={20} defaultValue={trade?.symbol??defaults?.symbol??""} placeholder="e.g. EURUSD" autoComplete="off" className="field uppercase placeholder:normal-case"/><datalist id="symbols">{symbols.map((s)=><option key={s} value={s}/>)}</datalist></div>
@@ -156,6 +163,24 @@ export function TradeForm({action,trade,accountId,setups,symbols,strategies,allT
         </div>
         <div><label className="label" htmlFor="setup">Setup / strategy</label><input id="setup" name="setup" list="setups" defaultValue={trade?.setup??defaults?.setup??""} placeholder="e.g. Breakout, pullback..." autoComplete="off" className="field"/><datalist id="setups">{setups.map((s)=><option key={s} value={s}/>)}</datalist></div>
         <div><span className="label">How well did you execute?</span><div className="flex h-11 items-center gap-1.5">{[1,2,3,4,5].map((n)=><button key={n} type="button" aria-label={`${n} of 5`} aria-pressed={rating===n} onClick={()=>setRating(rating===n?0:n)} className={`h-9 w-9 rounded-lg border text-xs transition-colors ${n<=rating?"border-brand/30 bg-brand/7 text-brand":"border-line-2 bg-white text-dim hover:border-brand/30"}`}>{n}</button>)}</div></div>
+        <div>
+          <span className="label">Did you follow your plan?</span>
+          <div className="flex h-11 items-center gap-1.5">
+            <button type="button" aria-pressed={planFollowed==="yes"} onClick={()=>setPlanFollowed(planFollowed==="yes"?"":"yes")} className={`h-9 rounded-lg border px-3 text-[11px] font-medium transition-colors ${planFollowed==="yes"?"border-up/30 bg-up/8 text-up":"border-line-2 bg-white text-muted hover:border-up/30"}`}>Yes</button>
+            <button type="button" aria-pressed={planFollowed==="no"} onClick={()=>setPlanFollowed(planFollowed==="no"?"":"no")} className={`h-9 rounded-lg border px-3 text-[11px] font-medium transition-colors ${planFollowed==="no"?"border-down/30 bg-down/8 text-down":"border-line-2 bg-white text-muted hover:border-down/30"}`}>No</button>
+            <button type="button" aria-pressed={planFollowed===""} onClick={()=>setPlanFollowed("")} className={`h-9 rounded-lg border px-3 text-[11px] font-medium transition-colors ${planFollowed===""?"border-line-2 bg-panel-2 text-muted":"border-line-2 bg-white text-dim hover:border-line-2"}`}>Not judged</button>
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-muted">This feeds the plan-follow rate and the Edge Score. Leaving it blank keeps the trade out of that measure.</p>
+        </div>
+        <div>
+          <span className="label">Setup quality</span>
+          <div className="flex h-11 items-center gap-1.5">
+            {(["A","B","C","D","F"] as const).map((grade)=>(
+              <button key={grade} type="button" aria-label={`Setup quality ${grade}`} aria-pressed={setupQuality===grade} onClick={()=>setSetupQuality(setupQuality===grade?"":grade)} className={`h-9 w-9 rounded-lg border text-xs font-semibold transition-colors ${setupQuality===grade?"border-brand/30 bg-brand/7 text-brand":"border-line-2 bg-white text-dim hover:border-brand/30"}`}>{grade}</button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[10px] leading-relaxed text-muted">Grade the setup itself, not your execution: A is the textbook version, F is a trade you should not have taken.</p>
+        </div>
         <div><label className="label" htmlFor="notes">Trade review</label><textarea id="notes" name="notes" rows={5} defaultValue={trade?.notes??defaults?.notes??""} placeholder={"What was your thesis? Did you follow your plan?\nWhat went well, and what would you do differently?"} className="field h-auto resize-y py-3 text-[13px] leading-relaxed"/></div>
         <div className="sm:col-span-2"><span className="label">Tags</span><TagPicker allTags={allTags} selected={trade?.tags?.map((tag)=>tag.name)??defaults?.tags??[]}/><p className="mt-2 text-[10px] leading-relaxed text-muted">Label mistakes, emotions, conditions or anything else you want to compare in reports. New tags are created when you save the trade.</p></div>
       </div>
@@ -198,7 +223,7 @@ export function TradeForm({action,trade,accountId,setups,symbols,strategies,allT
     {state?.error && <p role="alert" className="mx-6 mt-4 rounded-lg bg-down/8 px-3 py-2 text-xs text-down">{state.error}</p>}
     <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-6 py-4">
       <button type="submit" formAction={saveTradeAsTemplate} className="btn-ghost mr-auto"><Icon name="sparkles" size={14}/>Save as template</button>
-      <Link href={cancelHref} className="btn-ghost">Cancel</Link><button type="submit" disabled={pending} className="btn-primary"><Icon name="check" size={15}/>{pending?"Saving…":submitLabel}</button>
+      <Link href={cancelHref} className="btn-ghost">Cancel</Link><button type="submit" disabled={pending||locked} className="btn-primary"><Icon name={locked?"info":"check"} size={15}/>{pending?"Saving…":locked?"Trading is locked":submitLabel}</button>
     </div>
   </form>;
 }

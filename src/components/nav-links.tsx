@@ -9,6 +9,11 @@ const LINKS: { href: string; label: string; icon: IconName }[] = [
   { href: "/day-view", label: "Calendar", icon: "calendar" },
   { href: "/routine", label: "Routine", icon: "sparkles" },
   { href: "/trades", label: "Trade log", icon: "list" },
+  { href: "/edge", label: "Edge", icon: "edge" },
+  { href: "/news", label: "News", icon: "news" },
+  { href: "/sanctuary", label: "Sanctuary", icon: "lotus" },
+  { href: "/academy", label: "Academy", icon: "academy" },
+  { href: "/floai", label: "FloAI", icon: "bot" },
   { href: "/playbook", label: "Playbook", icon: "flag" },
   { href: "/reports", label: "Reports", icon: "chart" },
   { href: "/journal", label: "Notebook", icon: "notebook" },
@@ -16,7 +21,7 @@ const LINKS: { href: string; label: string; icon: IconName }[] = [
 
 /** Planning and tooling — kept below the main workspace pages. */
 const TOOLS: { href: string; label: string; icon: IconName }[] = [
-  { href: "/goals", label: "Goals", icon: "target" },
+  { href: "/goals", label: "Guardrails", icon: "target" },
   { href: "/digest", label: "Digest", icon: "layers" },
   { href: "/templates", label: "Templates", icon: "bookmark" },
 ];

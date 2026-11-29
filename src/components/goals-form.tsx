@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { saveGoals } from "@/app/goals-actions";
 import type { FormState } from "@/app/actions";
 import type { TradingGoal } from "@/db/schema";
+import { TRADING_TIMEZONES } from "@/lib/guardrails";
 import { Icon } from "./icons";
 
 /** Every limit the trader can set, kept in one place. */
@@ -16,6 +17,13 @@ type LimitFields = {
   warnAtPct: string;
   maxTradesPerDay: string;
   maxOpenTrades: string;
+  maxDailyProfit: string;
+  tradingWindowEnabled: boolean;
+  tradingWindowStart: string;
+  tradingWindowEnd: string;
+  tradingWindowTz: string;
+  newsBlockEnabled: boolean;
+  newsBlockMinutes: string;
 };
 
 function initial(goals: TradingGoal | null): LimitFields {
@@ -28,6 +36,13 @@ function initial(goals: TradingGoal | null): LimitFields {
     warnAtPct: String(goals?.warnAtPct ?? 80),
     maxTradesPerDay: goals?.maxTradesPerDay != null ? String(goals.maxTradesPerDay) : "",
     maxOpenTrades: goals?.maxOpenTrades != null ? String(goals.maxOpenTrades) : "",
+    maxDailyProfit: goals?.maxDailyProfit != null ? String(goals.maxDailyProfit) : "",
+    tradingWindowEnabled: goals?.tradingWindowEnabled ?? false,
+    tradingWindowStart: goals?.tradingWindowStart ?? "",
+    tradingWindowEnd: goals?.tradingWindowEnd ?? "",
+    tradingWindowTz: goals?.tradingWindowTz ?? "UTC",
+    newsBlockEnabled: goals?.newsBlockEnabled ?? false,
+    newsBlockMinutes: goals?.newsBlockMinutes != null ? String(goals.newsBlockMinutes) : "15",
   };
 }
 
@@ -47,6 +62,8 @@ export function GoalsForm({
   const [fields, setFields] = useState<LimitFields>(() => initial(goals));
   const set = (key: keyof LimitFields) => (value: string) =>
     setFields((current) => ({ ...current, [key]: value }));
+  const toggle = (key: keyof LimitFields) => () =>
+    setFields((current) => ({ ...current, [key]: !current[key] } as LimitFields));
 
   return (
     <form action={formAction} className="card overflow-hidden">
@@ -57,6 +74,7 @@ export function GoalsForm({
       </div>
 
       <div className="space-y-5 p-5">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-dim">Risk & discipline</p>
         <div className="grid gap-4 sm:grid-cols-3">
           <AmountField
             name="profitTarget"
@@ -131,7 +149,14 @@ export function GoalsForm({
           </div>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
+          <AmountField
+            name="maxDailyProfit"
+            label="Max daily profit"
+            currency={currency}
+            value={fields.maxDailyProfit}
+            onChange={set("maxDailyProfit")}
+          />
           <div>
             <label className="label" htmlFor="maxTradesPerDay">
               Max trades per day
@@ -172,6 +197,97 @@ export function GoalsForm({
           </div>
         </div>
 
+        {/* --------------------------- trading restrictions --------------------------- */}
+        <div className="border-t border-line pt-5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-dim">Trading restrictions</p>
+        </div>
+
+        <ToggleRow
+          id="tradingWindowEnabled"
+          name="tradingWindowEnabled"
+          label="Trading window"
+          hint="Only trade inside this window. Outside it, tradeCal locks new trades for you."
+          checked={fields.tradingWindowEnabled}
+          onToggle={toggle("tradingWindowEnabled")}
+        >
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div>
+              <label className="label" htmlFor="tradingWindowStart">
+                Start
+              </label>
+              <input
+                id="tradingWindowStart"
+                name="tradingWindowStart"
+                type="time"
+                value={fields.tradingWindowStart}
+                onChange={(event) => set("tradingWindowStart")(event.target.value)}
+                className="field num"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="tradingWindowEnd">
+                End
+              </label>
+              <input
+                id="tradingWindowEnd"
+                name="tradingWindowEnd"
+                type="time"
+                value={fields.tradingWindowEnd}
+                onChange={(event) => set("tradingWindowEnd")(event.target.value)}
+                className="field num"
+              />
+            </div>
+            <div>
+              <label className="label" htmlFor="tradingWindowTz">
+                Timezone
+              </label>
+              <select
+                id="tradingWindowTz"
+                name="tradingWindowTz"
+                value={fields.tradingWindowTz}
+                onChange={(event) => set("tradingWindowTz")(event.target.value)}
+                className="field"
+              >
+                {TRADING_TIMEZONES.map((tz) => (
+                  <option key={tz.value} value={tz.value}>
+                    {tz.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </ToggleRow>
+
+        <ToggleRow
+          id="newsBlockEnabled"
+          name="newsBlockEnabled"
+          label="News block"
+          hint="No new trade from this many minutes before a high-impact release until the same time after it."
+          checked={fields.newsBlockEnabled}
+          onToggle={toggle("newsBlockEnabled")}
+        >
+          <div className="max-w-[220px]">
+            <label className="label" htmlFor="newsBlockMinutes">
+              Minutes before & after
+            </label>
+            <input
+              id="newsBlockMinutes"
+              name="newsBlockMinutes"
+              type="number"
+              min={0}
+              max={1440}
+              step={5}
+              inputMode="numeric"
+              value={fields.newsBlockMinutes}
+              onChange={(event) => set("newsBlockMinutes")(event.target.value)}
+              className="field num"
+            />
+            <p className="mt-1.5 text-[10px] text-dim">
+              Events come from the <a href="/news" className="text-brand hover:underline">News calendar</a>.
+            </p>
+          </div>
+        </ToggleRow>
+
         {state?.error && (
           <p role="alert" className="rounded-lg bg-down/7 px-3 py-2 text-[11px] text-down">
             {state.error}
@@ -196,8 +312,58 @@ export function GoalsForm({
   );
 }
 
-function AmountField({
+/** A restriction that can be switched on and off, with its own settings. */
+function ToggleRow({
+  id,
   name,
+  label,
+  hint,
+  checked,
+  onToggle,
+  children,
+}: {
+  id: string;
+  name: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-line bg-panel-2/40 p-4">
+      <div className="flex items-start gap-3">
+        <button
+          type="button"
+          id={id}
+          role="switch"
+          aria-checked={checked}
+          onClick={onToggle}
+          className={`relative mt-0.5 h-5 w-9 shrink-0 rounded-full transition-colors ${
+            checked ? "bg-brand" : "bg-line-2"
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+              checked ? "translate-x-[18px]" : "translate-x-0.5"
+            }`}
+          />
+        </button>
+        <div className="min-w-0 flex-1">
+          <label htmlFor={id} className="block text-xs font-medium">
+            {label}
+          </label>
+          <p className="mt-1 text-[10px] leading-relaxed text-muted">{hint}</p>
+        </div>
+      </div>
+      {/* The checkbox is submitted with the form; the button above only mirrors it in the UI. */}
+      <input type="checkbox" name={name} checked={checked} readOnly className="sr-only" />
+      {checked && <div className="mt-4 pl-12">{children}</div>}
+    </div>
+  );
+}
+
+function AmountField({  name,
   label,
   currency,
   value,

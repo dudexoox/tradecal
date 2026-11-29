@@ -77,6 +77,51 @@ export function fmtDateTime(d: Date | string) {
   return `${fmtDate(d)} · ${fmtTime(d)}`;
 }
 
+/**
+ * The date and time in UTC.
+ *
+ * Used where a time is global — an economic release, for example — so the
+ * number on screen is the same for every trader, whatever their timezone.
+ */
+export function fmtDateUtc(d: Date | string) {
+  const date = typeof d === "string" ? new Date(d) : d;
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+export function fmtTimeUtc(d: Date | string) {
+  const date = typeof d === "string" ? new Date(d) : d;
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "UTC",
+  }).format(date);
+}
+
+/** The UTC day of a moment, as `YYYY-MM-DD`. */
+export function utcDayKey(d: Date | string) {
+  const date = typeof d === "string" ? new Date(d) : d;
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Reads a `datetime-local` value as UTC.
+ *
+ * The input has no timezone of its own, so it is read as the wall-clock time
+ * it shows rather than as the server's local time.
+ */
+export function parseUtcDateTime(raw: string): Date | null {
+  if (!raw) return null;
+  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(raw) ? `${raw}Z` : raw;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 /** Local YYYY-MM-DD key for grouping by day. */
 export function dayKey(d: Date) {
   const y = d.getFullYear();

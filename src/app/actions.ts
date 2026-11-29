@@ -4,12 +4,14 @@ import { db } from "@/db";
 import {
   ACCOUNT_PHASES,
   MOODS,
+  SETUP_QUALITIES,
   TRADE_DIRECTIONS,
   accounts,
   journalEntries,
   trades,
   type AccountPhase,
   type Mood,
+  type SetupQuality,
   type TradeDirection,
 } from "@/db/schema";
 import { ACCOUNT_COOKIE, getActiveAccount, getAccountSecrets } from "@/lib/data";
@@ -81,6 +83,8 @@ type ParsedTrade = {
   setupImageUrl: string | null;
   tradingviewUrl: string | null;
   strategyId: number | null;
+  planFollowed: boolean | null;
+  setupQuality: SetupQuality | null;
 };
 
 async function parseTrade(fd: FormData): Promise<{ data?: ParsedTrade; tagNames?: string[]; error?: string }> {
@@ -154,11 +158,19 @@ async function parseTrade(fd: FormData): Promise<{ data?: ParsedTrade; tagNames?
   const strategyId =
     strategyRaw === null || Number.isNaN(strategyRaw) || strategyRaw <= 0 ? null : Math.round(strategyRaw);
 
+  /* The review answers: did you follow the plan, and how good was the setup? */
+  const planFollowedRaw = str(fd, "planFollowed");
+  const planFollowed =
+    planFollowedRaw === "yes" ? true : planFollowedRaw === "no" ? false : null;
+  const setupQualityRaw = str(fd, "setupQuality") as SetupQuality;
+  const setupQuality = SETUP_QUALITIES.includes(setupQualityRaw) ? setupQualityRaw : null;
+
   return {
     data: {
       symbol, direction, entryPrice, exitPrice, stopLoss, takeProfit, riskAmount, size, pnl, fees,
       openedAt, closedAt, setup, rating, notes,
       chartImageUrl, setupImageUrl, tradingviewUrl: link.url ?? null, strategyId,
+      planFollowed, setupQuality,
     },
     tagNames: normalizeTagNames(str(fd, "tags")),
   };

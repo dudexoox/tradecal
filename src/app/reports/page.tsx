@@ -3,22 +3,31 @@ import { Suspense } from "react";
 import { deleteTag } from "@/app/tag-actions";
 import { DashboardRange } from "@/components/dashboard-range";
 import { DeleteButton } from "@/components/delete-button";
+import { EdgeScoreCard } from "@/components/edge-score-card";
 import { Icon } from "@/components/icons";
 import { DailyPnlChart, PnlChart } from "@/components/performance-charts";
+import { PlanFollowDonut } from "@/components/plan-follow-donut";
+import { PlanPerformanceTable } from "@/components/plan-performance-table";
+import { PnlBySymbolChart } from "@/components/pnl-by-symbol-chart";
 import { RDistribution, type RDistributionRow } from "@/components/r-distribution";
 import { ReportBreakdown, type BreakdownRow } from "@/components/report-breakdown";
 import { TagCreateForm } from "@/components/tag-create-form";
 import { Empty, PageTitle, Pnl, SectionTitle, Stat } from "@/components/ui";
 import type { Trade } from "@/db/schema";
-import { getActiveAccount, getStrategiesForReports, getTags, getTrades } from "@/lib/data";
+import { getActiveAccount, getGoals, getStrategies, getStrategiesForReports, getTags, getTrades } from "@/lib/data";
 import { fmtDateShort, fmtMoney, fmtPct, fmtR, fmtSignedMoney } from "@/lib/format";
 import { filterPeriod } from "@/lib/period";
 import { computeStats, effectiveTime, groupPerformance, tradeR, type PerformanceRow } from "@/lib/stats";
+import { computeEdgeScore } from "@/lib/edge-score";
+import { computeAllPlanStats } from "@/lib/edge-plans";
+import { disciplineStreak } from "@/lib/discipline";
+import { resolveGoals } from "@/lib/goals";
 
 export const dynamic = "force-dynamic";
 
 const TABS = [
   { id: "overview", label: "Overview" },
+  { id: "edge", label: "Edge" },
   { id: "day-time", label: "Day & Time" },
   { id: "symbols", label: "Symbols" },
   { id: "playbook", label: "Playbook" },
@@ -85,14 +94,46 @@ export default async function ReportsPage({
       />
     );
 
-  const [allTrades, allTags, strategies] = await Promise.all([
+  const [allTrades, allTags, strategies, plans, goalRow] = await Promise.all([
     getTrades(account.id),
     getTags(),
     getStrategiesForReports(),
+    getStrategies(),
+    getGoals(account.id),
   ]);
   const trades = filterPeriod(allTrades, period);
   const stats = computeStats(account, trades);
   const currency = account.currency;
+
+  /* ----------------------- edge, discipline and plan compliance ---------------------- */
+  const goals = resolveGoals(account, goalRow);
+  const edgeLimits = {
+    maxLossLimit: goals.maxLossLimit,
+    maxDailyProfit: goalRow?.maxDailyProfit ?? null,
+    maxTradesPerDay: goals.maxTradesPerDay,
+    maxRiskPerTrade: goals.maxRiskPerTrade,
+  };
+  const edge = computeEdgeScore({ startingBalance: account.startingBalance, trades, limits: edgeLimits });
+  const planStats = computeAllPlanStats(trades);
+  const discipline = disciplineStreak(trades, edgeLimits, account.startingBalance);
+  const followCounts = {
+    followed: trades.filter((trade) => trade.planFollowed === true).length,
+    broke: trades.filter((trade) => trade.planFollowed === false).length,
+    notJudged: trades.filter((trade) => trade.planFollowed === null).length,
+  };
+  const planRows = plans.map((plan) => {
+    const planStat = planStats.get(plan.id);
+    return {
+      id: plan.id,
+      name: plan.name,
+      trades: planStat?.trades ?? 0,
+      winRate: planStat?.winRate ?? 0,
+      netPnl: planStat?.netPnl ?? 0,
+      avgR: planStat?.avgR ?? null,
+      compliance: planStat?.compliance ?? 0,
+      lastTradeAt: planStat?.lastTradeAt ?? null,
+    };
+  });
 
   const tabHref = (id: TabId) => {
     const query = new URLSearchParams();
@@ -323,6 +364,62 @@ export default async function ReportsPage({
                   </div>
                 </div>
               </section>
+            </div>
+          </>
+        )}
+
+        {tab === "edge" && (
+          <>
+            <div className="grid items-start gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
+              <div className="space-y-5">
+                <EdgeScoreCard result={edge} />
+                <section className="card p-5">
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-xs font-semibold">Discipline streak</h2>
+                    <span className={`num text-[19px] font-semibold tracking-[-0.6px] ${discipline.streak > 0 ? "text-up" : "text-dim"}`}>
+                      {discipline.streak}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+                    {discipline.streak > 0
+                      ? "Trading days in a row without breaking a limit."
+                      : "Break a rule and the streak resets."}
+                  </p>
+                  {discipline.brokenDays.length > 0 && (
+                    <p className="mt-3 border-t border-line pt-3 text-[10px] text-muted">
+                      Last broken rule: {fmtDateShort(discipline.brokenDays[0].date)} · {discipline.brokenDays[0].violations}{" "}
+                      {discipline.brokenDays[0].violations === 1 ? "violation" : "violations"}
+                    </p>
+                  )}
+                </section>
+                <section className="card p-5">
+                  <h2 className="text-xs font-semibold">Plan-follow rate</h2>
+                  <div className="mt-4 flex items-center gap-5">
+                    <PlanFollowDonut counts={followCounts} />
+                    <ul className="min-w-0 flex-1 space-y-2 text-[10px]">
+                      <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-up" /><span className="text-muted">Followed</span><span className="num ml-auto font-medium text-fg">{followCounts.followed}</span></li>
+                      <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-down" /><span className="text-muted">Broke the plan</span><span className="num ml-auto font-medium text-fg">{followCounts.broke}</span></li>
+                      <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-line-2" /><span className="text-muted">Not judged</span><span className="num ml-auto font-medium text-fg">{followCounts.notJudged}</span></li>
+                    </ul>
+                  </div>
+                </section>
+              </div>
+
+              <div className="space-y-5">
+                <section className="card overflow-hidden">
+                  <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+                    <h2 className="text-[13px] font-semibold">Trade plan performance</h2>
+                    <Link href="/edge" className="text-link text-[10px]">
+                      Open Edge<Icon name="arrow" size={12} />
+                    </Link>
+                  </div>
+                  <PlanPerformanceTable rows={planRows} currency={currency} />
+                </section>
+                <section className="dashboard-chart">
+                  <SectionTitle>P&L by instrument</SectionTitle>
+                  <PnlBySymbolChart rows={stats.bySymbol} currency={currency} limit={10} />
+                </section>
+              </div>
             </div>
           </>
         )}

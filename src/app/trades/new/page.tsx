@@ -9,18 +9,19 @@ import { getActiveAccount, getDistinctSetups, getDistinctSymbols, getGoals, getT
 import { requireUser } from "@/lib/auth";
 import { toLocalInput } from "@/lib/format";
 import { computeGoalStatus, resolveGoals } from "@/lib/goals";
+import { getTradingLockState } from "@/lib/trading-lock";
 import { eq } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 const lines = (text: string) => text.split("\n").map((s) => s.trim()).filter(Boolean);
 
-export default async function NewTradePage({ searchParams }: { searchParams: Promise<{ template?: string; saved?: string }> }) {
+export default async function NewTradePage({ searchParams }: { searchParams: Promise<{ template?: string; saved?: string; override?: string }> }) {
   const sp = await searchParams;
   const userId = await requireUser();
   const { account } = await getActiveAccount();
   if (!account) return <Empty title="Start with an account" body="Give your trades a home before logging the first one." action={{ href: "/accounts?new=1", label: "Add account" }} />;
-  const [setups, symbols, strategyRows, allTags, templates, goalRow, accountTrades] = await Promise.all([
+  const [setups, symbols, strategyRows, allTags, templates, goalRow, accountTrades, lockState] = await Promise.all([
     getDistinctSetups(account.id),
     getDistinctSymbols(account.id),
     db.select({ id: strategies.id, name: strategies.name, criteria: strategies.entryCriteria })
@@ -29,6 +30,7 @@ export default async function NewTradePage({ searchParams }: { searchParams: Pro
     getTradeTemplates(),
     getGoals(account.id),
     getTrades(account.id),
+    getTradingLockState(),
   ]);
   const strategyOptions: StrategyOption[] = strategyRows.map((s) => ({ id: s.id, name: s.name, criteria: lines(s.criteria) }));
   const now = new Date();now.setSeconds(0,0);
@@ -90,6 +92,6 @@ export default async function NewTradePage({ searchParams }: { searchParams: Pro
       </div>
     )}
 
-    <TradeForm action={createTrade} accountId={account.id} setups={setups} symbols={symbols} strategies={strategyOptions} allTags={allTags} cancelHref="/trades" submitLabel="Save trade" defaultTime={toLocalInput(now)} defaults={defaults} guardrails={guardrails}/>
+    <TradeForm action={createTrade} accountId={account.id} setups={setups} symbols={symbols} strategies={strategyOptions} allTags={allTags} cancelHref="/trades" submitLabel="Save trade" defaultTime={toLocalInput(now)} defaults={defaults} guardrails={guardrails} lock={lockState&&sp.override!=="1"?{...lockState.lock,todayTrades:lockState.todayTrades,maxTradesPerDay:lockState.maxTradesPerDay}:undefined}/>
   </div>;
 }

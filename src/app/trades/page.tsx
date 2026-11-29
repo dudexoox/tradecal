@@ -5,6 +5,7 @@ import { QuickLog } from "@/components/quick-log";
 import { TradeFilters } from "@/components/trade-filters";
 import { TradeViewsBar } from "@/components/trade-views-bar";
 import { TradesTable } from "@/components/trades-table";
+import { TradingLockBanner } from "@/components/trading-lock-banner";
 import { Empty, PageTitle, Pnl, Stat } from "@/components/ui";
 import type { TradeViewFilters } from "@/db/schema";
 import {
@@ -20,6 +21,7 @@ import { toLocalInput } from "@/lib/format";
 import { computeStats } from "@/lib/stats";
 import { fmtPct, fmtR, fmtSignedMoney } from "@/lib/format";
 import { normaliseColumns, normaliseFilters, DEFAULT_COLUMNS } from "@/lib/views";
+import { getTradingLockState } from "@/lib/trading-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -48,11 +50,12 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
       />
     );
 
-  const [views, setups, tags, symbols] = await Promise.all([
+  const [views, setups, tags, symbols, lockState] = await Promise.all([
     getTradeViews(account.id),
     getDistinctSetups(account.id),
     getTags(),
     getDistinctSymbols(account.id),
+    getTradingLockState(),
   ]);
 
   const activeView = sp.view ? views.find((view) => view.id === Number(sp.view)) : undefined;
@@ -96,10 +99,21 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
               <Icon name="download" size={15} />
               Export CSV
             </a>
-            <Link href="/trades/new" className="btn-primary">
-              <Icon name="plus" size={16} />
-              Add trade
-            </Link>
+            {lockState?.lock.locked ? (
+              <span
+                className="btn-primary cursor-not-allowed opacity-50"
+                aria-disabled="true"
+                title={lockState.lock.reasons.join(" ")}
+              >
+                <Icon name="info" size={16} />
+                Add trade
+              </span>
+            ) : (
+              <Link href="/trades/new" className="btn-primary">
+                <Icon name="plus" size={16} />
+                Add trade
+              </Link>
+            )}
           </div>
         }
       />
@@ -119,6 +133,16 @@ export default async function TradesPage({ searchParams }: { searchParams: Promi
                 : "That view could not be saved."
               : "Trade logged. Add the rest of the story whenever you have a minute."}
           </p>
+        )}
+
+        {lockState && (
+          <TradingLockBanner
+            lock={{
+              ...lockState.lock,
+              todayTrades: lockState.todayTrades,
+              maxTradesPerDay: lockState.maxTradesPerDay,
+            }}
+          />
         )}
 
         <QuickLog accountId={account.id} defaultTime={toLocalInput(new Date())} symbols={symbols} />

@@ -3,19 +3,27 @@ import { Suspense } from "react";
 import { MonthCalendar, parseMonth } from "@/components/calendar";
 import { DashboardMetrics } from "@/components/dashboard-metrics";
 import { DashboardRange } from "@/components/dashboard-range";
+import { EdgeScoreCard } from "@/components/edge-score-card";
 import { GoalsWidget } from "@/components/goals-widget";
 import { DailyPnlChart, PnlChart } from "@/components/performance-charts";
+import { PlanFollowDonut } from "@/components/plan-follow-donut";
+import { PlanPerformanceTable } from "@/components/plan-performance-table";
+import { PnlBySymbolChart } from "@/components/pnl-by-symbol-chart";
 import { RoutineWidget } from "@/components/routine-widget";
 import { TradesTable } from "@/components/trades-table";
 import { Empty, MoodPill, PageTitle, Pnl, SectionTitle } from "@/components/ui";
 import { SymbolLogo } from "@/components/symbol-logo";
 import { Icon } from "@/components/icons";
-import { getActiveAccount, getGoals, getJournalEntries, getRoutineDay, getRoutineHistory, getTrades, maybeAutoSync } from "@/lib/data";
+import { getActiveAccount, getGoals, getJournalEntries, getRoutineDay, getRoutineHistory, getStrategies, getTrades, maybeAutoSync } from "@/lib/data";
 import { dayKey, fmtDateShort } from "@/lib/format";
 import { computeStats } from "@/lib/stats";
 import { filterPeriod } from "@/lib/period";
 import { routineProgress, routineStreak } from "@/lib/routine";
 import { computeGoalStatus, goalWarnings, resolveGoals } from "@/lib/goals";
+import { computeEdgeScore } from "@/lib/edge-score";
+import { computeAllPlanStats } from "@/lib/edge-plans";
+import { disciplineStreak } from "@/lib/discipline";
+import { getTradingLockState } from "@/lib/trading-lock";
 
 export const dynamic = "force-dynamic";
 
@@ -28,12 +36,14 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const todayKey = dayKey(new Date());
   const routineFrom = new Date();
   routineFrom.setDate(routineFrom.getDate() - 365);
-  const [allTrades, entries, routine, routineHistory, goalRow] = await Promise.all([
+  const [allTrades, entries, routine, routineHistory, goalRow, plans, lockState] = await Promise.all([
     getTrades(account.id),
     getJournalEntries(),
     getRoutineDay(todayKey),
     getRoutineHistory(dayKey(routineFrom)),
     getGoals(account.id),
+    getStrategies(),
+    getTradingLockState(),
   ]);
   const routineState = routineProgress(routine.rules, routine.checkedIds);
   const routineStreakCount = routineStreak(routineHistory, routineState.total);
@@ -55,14 +65,94 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   const goalStatuses = computeGoalStatus(account, goals, allTrades);
   const goalWarningsList = goalWarnings(goalStatuses);
   const dailyStatus = goalStatuses.find((status) => status.key === "dailyLoss");
+
+  /* ----------------------- edge, discipline and plan compliance ---------------------- */
+  const edgeLimits = {
+    maxLossLimit: goals.maxLossLimit,
+    maxDailyProfit: goalRow?.maxDailyProfit ?? null,
+    maxTradesPerDay: goals.maxTradesPerDay,
+    maxRiskPerTrade: goals.maxRiskPerTrade,
+  };
+  const edge = computeEdgeScore({ startingBalance: account.startingBalance, trades, limits: edgeLimits });
+  const planStats = computeAllPlanStats(trades);
+  const discipline = disciplineStreak(trades, edgeLimits, account.startingBalance);
+  const followCounts = {
+    followed: trades.filter((trade) => trade.planFollowed === true).length,
+    broke: trades.filter((trade) => trade.planFollowed === false).length,
+    notJudged: trades.filter((trade) => trade.planFollowed === null).length,
+  };
+  const planRows = plans.map((plan) => {
+    const stats = planStats.get(plan.id);
+    return {
+      id: plan.id,
+      name: plan.name,
+      trades: stats?.trades ?? 0,
+      winRate: stats?.winRate ?? 0,
+      netPnl: stats?.netPnl ?? 0,
+      avgR: stats?.avgR ?? null,
+      compliance: stats?.compliance ?? 0,
+      lastTradeAt: stats?.lastTradeAt ?? null,
+    };
+  });
   return <>
-    <PageTitle title="Dashboard" subtitle={<span className="flex flex-wrap items-center gap-3">A clearer picture of your trading. A little better, every day.{account.mt5Enabled&&<span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] ${account.mt5Status==="error"?"border-down/25 bg-down/6 text-down":"border-line bg-panel-2 text-muted"}`}><span className={`h-1.5 w-1.5 rounded-full ${account.mt5Status==="error"?"bg-down":"bg-up"}`}/>{account.mt5Status==="error"?"MT5 sync needs attention":account.mt5Mode==="live"?"MT5 auto-tracked":"MT5 auto-tracked · demo mode"}</span>}</span>} action={<div className="flex items-center gap-2.5"><Suspense fallback={<div className="h-10 w-[150px]"/>}><DashboardRange/></Suspense><Link href="/trades/new" className="btn-primary"><Icon name="plus" size={16}/>Add trade</Link></div>}/>
+    <PageTitle title="Dashboard" subtitle={<span className="flex flex-wrap items-center gap-3">A clearer picture of your trading. A little better, every day.{account.mt5Enabled&&<span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] ${account.mt5Status==="error"?"border-down/25 bg-down/6 text-down":"border-line bg-panel-2 text-muted"}`}><span className={`h-1.5 w-1.5 rounded-full ${account.mt5Status==="error"?"bg-down":"bg-up"}`}/>{account.mt5Status==="error"?"MT5 sync needs attention":account.mt5Mode==="live"?"MT5 auto-tracked":"MT5 auto-tracked · demo mode"}</span>}</span>} action={<div className="flex items-center gap-2.5"><Suspense fallback={<div className="h-10 w-[150px]"/>}><DashboardRange/></Suspense>{lockState?.lock.locked?<span className="btn-primary cursor-not-allowed opacity-50" aria-disabled="true" title={lockState.lock.reasons.join(" ")}><Icon name="info" size={16}/>Add trade</span>:<Link href="/trades/new" className="btn-primary"><Icon name="plus" size={16}/>Add trade</Link>}</div>}/>
     <div className="mb-5 flex items-center justify-between border-b border-line"><div className="flex gap-6"><span className="-mb-px border-b-2 border-brand pb-3 text-xs font-semibold text-brand">Overview</span><Link href="/day-view" className="pb-3 text-xs font-medium text-muted transition-colors hover:text-fg">Calendar</Link><Link href="/routine" className="pb-3 text-xs font-medium text-muted transition-colors hover:text-fg">Routine</Link></div><span className="pb-3 text-[10px] text-muted">{stats.total} trades<span className="mx-2 text-line-2">/</span>{currency}</span></div>
     <div className="space-y-5">
       <DashboardMetrics stats={stats} currency={currency} reviewed={reviewed}/>
       <div className="grid gap-5 xl:grid-cols-[1.55fr_1fr]">
         <section className="dashboard-chart"><div className="flex items-start justify-between gap-4"><div><h2 className="chart-title">Cumulative net P&L</h2><p className="mt-1.5 text-[10px] text-muted">Your progress, one trade at a time</p></div><span className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] text-muted"><span className="h-1.5 w-1.5 rounded-full bg-brand"/>Net P&L</span></div><PnlChart start={account.startingBalance} points={stats.equity} currency={currency}/></section>
         <section className="dashboard-chart"><div className="flex items-start justify-between gap-2"><div><h2 className="chart-title">Daily net P&L</h2><p className="mt-1.5 text-[10px] text-muted">Find the rhythm behind your results</p></div><Link href="/reports" className="icon-button -mr-1 -mt-1 h-7 w-7" aria-label="View performance reports"><Icon name="arrowUp" size={15}/></Link></div><DailyPnlChart days={stats.days} currency={currency}/></section>
+      </div>
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_330px]">
+        <div className="space-y-5">
+          <section className="card overflow-hidden">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+              <h2 className="text-[13px] font-semibold">Trade plans</h2>
+              <Link href="/edge" className="text-link text-[10px]">Open Edge<Icon name="arrow" size={12}/></Link>
+            </div>
+            <PlanPerformanceTable rows={planRows} currency={currency}/>
+          </section>
+          <section className="dashboard-chart">
+            <div className="flex items-start justify-between gap-4"><div><h2 className="chart-title">P&L by instrument</h2><p className="mt-1.5 text-[10px] text-muted">Where the money actually came from</p></div><Link href="/reports?tab=symbols" className="icon-button -mr-1 -mt-1 h-7 w-7" aria-label="View instrument reports"><Icon name="arrowUp" size={15}/></Link></div>
+            <PnlBySymbolChart rows={stats.bySymbol} currency={currency}/>
+          </section>
+        </div>
+        <div className="space-y-5">
+          <EdgeScoreCard result={edge}/>
+          <section className="card p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xs font-semibold">Discipline streak</h2>
+              <span className={`num text-[19px] font-semibold tracking-[-0.6px] ${discipline.streak>0?"text-up":"text-dim"}`}>{discipline.streak}</span>
+            </div>
+            <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+              {discipline.streak>0
+                ? `Trading days in a row without breaking a limit${discipline.lastCleanDay?` — last one ${fmtDateShort(discipline.lastCleanDay.date)}`:""}.`
+                : "Break a rule and the streak resets. Log your trades to build one."}
+            </p>
+            {discipline.brokenDays.length>0&&(
+              <p className="mt-3 border-t border-line pt-3 text-[10px] text-muted">
+                Last broken rule: {fmtDateShort(discipline.brokenDays[0].date)} · {discipline.brokenDays[0].violations} {discipline.brokenDays[0].violations===1?"violation":"violations"}
+              </p>
+            )}
+          </section>
+          <section className="card p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xs font-semibold">Plan-follow rate</h2>
+              <Link href="/edge" className="text-link text-[10px]">Plans<Icon name="arrow" size={12}/></Link>
+            </div>
+            <div className="mt-4 flex items-center gap-5">
+              <PlanFollowDonut counts={followCounts}/>
+              <ul className="min-w-0 flex-1 space-y-2 text-[10px]">
+                <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-up"/><span className="text-muted">Followed</span><span className="num ml-auto font-medium text-fg">{followCounts.followed}</span></li>
+                <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-down"/><span className="text-muted">Broke the plan</span><span className="num ml-auto font-medium text-fg">{followCounts.broke}</span></li>
+                <li className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-line-2"/><span className="text-muted">Not judged</span><span className="num ml-auto font-medium text-fg">{followCounts.notJudged}</span></li>
+              </ul>
+            </div>
+            <p className="mt-4 border-t border-line pt-3 text-[10px] leading-relaxed text-muted">
+              Mark each trade as followed (or not) in its review and this measures whether your plans are real.
+            </p>
+          </section>
+        </div>
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_285px] 2xl:grid-cols-[minmax(0,1fr)_310px]">
         <MonthCalendar month={parseMonth(m)} days={fullStats.days} currency={currency} entryDates={entries.map((e)=>e.entryDate)} period={period}/>

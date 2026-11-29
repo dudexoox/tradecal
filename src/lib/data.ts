@@ -3,10 +3,19 @@ import {
   accounts,
   dailyPlans,
   dailyRuleChecks,
+  floaiConversations,
+  floaiInsights,
+  floaiMessages,
   journalEntries,
+  newsEvents,
+  newsWatchlist,
+  notebookFolders,
+  notebookNotes,
+  notebookTemplates,
   performanceDigests,
   sessionMarkers,
   strategies,
+  strategyReviews,
   tags,
   tradeTags,
   tradeTemplates,
@@ -17,9 +26,18 @@ import {
   type Account,
   type DailyPlan,
   type DigestPeriod,
+  type FloaiConversation,
+  type FloaiInsight,
+  type FloaiMessage,
+  type NewsEvent,
+  type NotebookFolder,
+  type NotebookNote,
+  type NotebookTemplate,
   type PerformanceDigest,
   type PublicAccount,
   type SessionMarker,
+  type Strategy,
+  type StrategyReview,
   type Tag,
   type Trade,
   type TradeTag,
@@ -29,7 +47,7 @@ import {
   type TradingGoal,
   type TradingRule,
 } from "@/db/schema";
-import { and, asc, desc, eq, gt, gte, ilike, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, ilike, inArray, lt, lte, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { requireUser } from "./auth";
 import { ensureSeeded } from "./seed";
@@ -410,4 +428,179 @@ export async function getTradeTemplateById(id: number): Promise<TradeTemplate | 
     .where(and(eq(tradeTemplates.id, id), eq(tradeTemplates.userId, userId)))
     .limit(1);
   return row ?? null;
+}
+
+/* ------------------------------ edge: trade plans ---------------------------- */
+
+/** Every trade plan owned by the signed-in user. Ownership-checked. */
+export async function getStrategies(): Promise<Strategy[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(strategies)
+    .where(eq(strategies.userId, userId))
+    .orderBy(asc(strategies.name));
+}
+
+/** One trade plan by id. Ownership-checked. */
+export async function getStrategyById(id: number): Promise<Strategy | null> {
+  const userId = await requireUser();
+  const [row] = await db
+    .select()
+    .from(strategies)
+    .where(and(eq(strategies.id, id), eq(strategies.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The days each plan was marked as reviewed, keyed by plan id. Ownership-checked. */
+export async function getStrategyReviewDates(): Promise<Map<number, string[]>> {
+  const userId = await requireUser();
+  const rows = await db
+    .select({ strategyId: strategyReviews.strategyId, reviewDate: strategyReviews.reviewDate })
+    .from(strategyReviews)
+    .where(eq(strategyReviews.userId, userId))
+    .orderBy(asc(strategyReviews.reviewDate));
+  const map = new Map<number, string[]>();
+  for (const row of rows) {
+    const list = map.get(row.strategyId) ?? [];
+    list.push(row.reviewDate);
+    map.set(row.strategyId, list);
+  }
+  return map;
+}
+
+/** One plan's review for one date. Ownership-checked. */
+export async function getStrategyReview(strategyId: number, reviewDate: string) {
+  const userId = await requireUser();
+  const [row] = await db
+    .select()
+    .from(strategyReviews)
+    .where(
+      and(
+        eq(strategyReviews.strategyId, strategyId),
+        eq(strategyReviews.reviewDate, reviewDate),
+        eq(strategyReviews.userId, userId),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/* ------------------------------- notebook ----------------------------------- */
+
+/** Every notebook folder, in order. Ownership-checked. */
+export async function getNotebookFolders(): Promise<NotebookFolder[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(notebookFolders)
+    .where(eq(notebookFolders.userId, userId))
+    .orderBy(asc(notebookFolders.sortOrder), asc(notebookFolders.name));
+}
+
+/** Every note, pinned first then newest. Ownership-checked. */
+export async function getNotebookNotes(): Promise<NotebookNote[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(notebookNotes)
+    .where(eq(notebookNotes.userId, userId))
+    .orderBy(desc(notebookNotes.pinned), desc(notebookNotes.updatedAt));
+}
+
+/** One note by id. Ownership-checked. */
+export async function getNotebookNoteById(id: number): Promise<NotebookNote | null> {
+  const userId = await requireUser();
+  const [row] = await db
+    .select()
+    .from(notebookNotes)
+    .where(and(eq(notebookNotes.id, id), eq(notebookNotes.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** Every note template. Ownership-checked. */
+export async function getNotebookTemplates(): Promise<NotebookTemplate[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(notebookTemplates)
+    .where(eq(notebookTemplates.userId, userId))
+    .orderBy(asc(notebookTemplates.name));
+}
+
+/* ---------------------------------- floai ----------------------------------- */
+
+/** Every conversation owned by the signed-in user, newest first. Ownership-checked. */
+export async function getFloaiConversations(): Promise<FloaiConversation[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(floaiConversations)
+    .where(eq(floaiConversations.userId, userId))
+    .orderBy(desc(floaiConversations.updatedAt));
+}
+
+/** One conversation by id. Ownership-checked. */
+export async function getFloaiConversation(id: number): Promise<FloaiConversation | null> {
+  const userId = await requireUser();
+  const [row] = await db
+    .select()
+    .from(floaiConversations)
+    .where(and(eq(floaiConversations.id, id), eq(floaiConversations.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The messages of one conversation, oldest first. Ownership-checked. */
+export async function getFloaiMessages(conversationId: number): Promise<FloaiMessage[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(floaiMessages)
+    .where(
+      and(eq(floaiMessages.conversationId, conversationId), eq(floaiMessages.userId, userId)),
+    )
+    .orderBy(asc(floaiMessages.createdAt), asc(floaiMessages.id));
+}
+
+/** The saved coaching insights, newest first. Ownership-checked. */
+export async function getFloaiInsights(): Promise<FloaiInsight[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(floaiInsights)
+    .where(eq(floaiInsights.userId, userId))
+    .orderBy(desc(floaiInsights.createdAt))
+    .limit(50);
+}
+
+/* ---------------------------------- news ------------------------------------ */
+
+/** The currencies the trader watches. Ownership-checked. */
+export async function getNewsWatchlist(): Promise<string[]> {
+  const userId = await requireUser();
+  const rows = await db
+    .select({ symbol: newsWatchlist.symbol })
+    .from(newsWatchlist)
+    .where(eq(newsWatchlist.userId, userId))
+    .orderBy(asc(newsWatchlist.symbol));
+  return rows.map((row) => row.symbol);
+}
+
+/** Every economic event in a time window. Ownership-checked. */
+export async function getNewsEvents(from: Date, to: Date): Promise<NewsEvent[]> {
+  const userId = await requireUser();
+  return db
+    .select()
+    .from(newsEvents)
+    .where(
+      and(
+        eq(newsEvents.userId, userId),
+        gte(newsEvents.eventAt, from),
+        lte(newsEvents.eventAt, to),
+      ),
+    )
+    .orderBy(asc(newsEvents.eventAt));
 }
