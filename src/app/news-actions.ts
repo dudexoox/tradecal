@@ -5,6 +5,7 @@ import { newsEvents, newsWatchlist, type NewsImpact } from "@/db/schema";
 import type { FormState } from "./actions";
 import { requireUser } from "@/lib/auth";
 import { providerEvents } from "@/lib/news-calendar";
+import { refreshAlphaVantage } from "@/lib/news-sync";
 import { parseUtcDateTime } from "@/lib/format";
 import { and, eq, gte, lt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -121,4 +122,19 @@ export async function syncNewsCalendar() {
 
   revalidatePath("/", "layout");
   redirect("/news?synced=1");
+}
+
+/**
+ * Asks the provider for the latest published data.
+ *
+ * The free tier allows only a handful of requests a day, so the cached
+ * values are kept and only the stale ones are fetched again.
+ */
+export async function refreshNewsData() {
+  await requireUser();
+  const result = await refreshAlphaVantage(true);
+
+  revalidatePath("/", "layout");
+  if (result.limited) redirect("/news?refreshError=1");
+  redirect("/news?refreshed=1");
 }

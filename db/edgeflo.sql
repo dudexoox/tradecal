@@ -52,6 +52,41 @@ create index if not exists news_events_user_time_idx on news_events(user_id, eve
 create unique index if not exists news_events_user_event_uq
   on news_events(user_id, event_at, title);
 
+-- The Alpha Vantage macro indicators, cached so the daily request allowance
+-- is not spent on every page view. There is no user data here: the values are
+-- the same for every trader.
+create table if not exists news_macro (
+  indicator text primary key,
+  title text not null,
+  currency text not null default 'USD',
+  impact text not null default 'medium',
+  unit text,
+  latest_date date,
+  latest_value numeric(18, 5),
+  previous_date date,
+  previous_value numeric(18, 5),
+  history jsonb not null default '[]'::jsonb,
+  fetched_at timestamptz not null default now()
+);
+
+-- The market headlines the provider published. Same story: no user data.
+create table if not exists news_articles (
+  id serial primary key,
+  url text not null,
+  title text not null,
+  summary text,
+  source text,
+  published_at timestamptz not null,
+  sentiment numeric(6, 4),
+  sentiment_label text,
+  tickers jsonb not null default '[]'::jsonb,
+  topics jsonb not null default '[]'::jsonb,
+  fetched_at timestamptz not null default now()
+);
+
+create unique index if not exists news_articles_url_uq on news_articles(url);
+create index if not exists news_articles_published_idx on news_articles(published_at);
+
 /* --------------------------------- floai ------------------------------------ */
 
 create table if not exists floai_conversations (

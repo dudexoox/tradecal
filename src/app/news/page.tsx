@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { deleteNewsEvent, syncNewsCalendar } from "@/app/news-actions";
 import { DeleteButton } from "@/components/delete-button";
 import { Icon } from "@/components/icons";
 import { NewsEventForm } from "@/components/news-event-form";
+import { NewsMacroPanel } from "@/components/news-macro-panel";
 import { NewsWatchlist } from "@/components/news-watchlist";
 import { Empty, PageTitle } from "@/components/ui";
 import { getActiveAccount, getNewsEvents, getNewsWatchlist, getTrades } from "@/lib/data";
@@ -13,11 +15,25 @@ import {
   providerEvents,
   type CalendarEvent,
 } from "@/lib/news-calendar";
+import {
+  getHeadlines,
+  getMacroSnapshot,
+  providerConfigured,
+  providerName,
+  refreshAlphaVantage,
+} from "@/lib/news-sync";
 import { fmtDateUtc, fmtTimeUtc, utcDayKey } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-type Search = { view?: string; scope?: string; synced?: string; syncError?: string };
+type Search = {
+  view?: string;
+  scope?: string;
+  synced?: string;
+  syncError?: string;
+  refreshed?: string;
+  refreshError?: string;
+};
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -61,6 +77,23 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
   const upcoming = events.filter((event) => event.eventAt.getTime() >= now.getTime());
   const alerts = upcoming.filter((event) => event.impact === "high").slice(0, 4);
   const view = sp.view === "calendar" ? "calendar" : "list";
+
+  /* The provider's own data, cached so its daily allowance is not spent. */
+  const [macro, headlines] = await Promise.all([getMacroSnapshot(), getHeadlines()]);
+
+  /*
+   * The refresh runs after the page is sent, so a slow provider never holds
+   * the page up. Only the stale values are fetched.
+   */
+  if (providerConfigured()) {
+    after(async () => {
+      try {
+        await refreshAlphaVantage(false);
+      } catch {
+        /* A failed refresh leaves the cached values in place. */
+      }
+    });
+  }
 
   const byDay = new Map<string, CalendarEvent[]>();
   for (const event of upcoming) {
@@ -111,6 +144,18 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
           Calendar updated.
         </div>
       )}
+      {sp.refreshed && (
+        <div role="status" className="mb-5 flex items-center gap-2 rounded-lg border border-up/15 bg-up/5 px-4 py-3 text-xs text-up">
+          <Icon name="checkCircle" size={15} />
+          {providerName()} updated.
+        </div>
+      )}
+      {sp.refreshError && (
+        <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-[#e8c98a] bg-[#fdf8ec] px-4 py-3 text-xs text-[#b07d17]">
+          <Icon name="info" size={15} />
+          {providerName()} did not answer — the daily request allowance may be used up. The data on the page is the last that was fetched.
+        </div>
+      )}
       {sp.syncError && (
         <div role="alert" className="mb-5 flex items-center gap-2 rounded-lg border border-[#e8c98a] bg-[#fdf8ec] px-4 py-3 text-xs text-[#b07d17]">
           <Icon name="info" size={15} />
@@ -128,18 +173,28 @@ export default async function NewsPage({ searchParams }: { searchParams: Promise
             <p className="mt-2 text-[10px] leading-relaxed text-muted">
               {provider
                 ? "A live feed is connected, so the times below are the provider's. Your own events sit alongside them."
-                : "No live feed is connected, so the calendar below follows the usual release pattern for each currency. Treat the times as indicative and add the exact events you trade."}
+                : "The forward calendar follows the usual release pattern for each currency. Treat the times as indicative and add the exact events you trade."}
             </p>
-            {process.env.NEWS_FEED_URL ? (
-              <p className="mt-2 text-[10px] text-up">Live feed connected.</p>
+            {providerConfigured() ? (
+              <p className="mt-2 text-[10px] text-up">
+                {providerName()} is connected — the published US macro data and the headlines are above.
+              </p>
             ) : (
-              <p className="mt-2 text-[10px] text-dim">Set NEWS_FEED_URL to connect one.</p>
+              <p className="mt-2 text-[10px] text-dim">Set ALPHAVANTAGE_API_KEY to connect one.</p>
             )}
           </section>
         </div>
 
         {/* ---------------------------------- events --------------------------------- */}
         <div className="space-y-5">
+          {/* what the provider published */}
+          <NewsMacroPanel
+            macro={macro}
+            headlines={headlines}
+            providerName={providerName()}
+            headlinesUnavailable={providerConfigured() && headlines.length === 0}
+            fetchedAt={macro[0]?.fetchedAt ?? headlines[0]?.fetchedAt ?? null}
+          />
           {/* high impact alerts */}
           {alerts.length > 0 && (
             <section className="card overflow-hidden border-down/20">

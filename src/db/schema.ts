@@ -734,6 +734,77 @@ export const newsEvents = pgTable(
 /** One economic event on the calendar. */
 export type NewsEvent = typeof newsEvents.$inferSelect;
 
+/* ----------------------------- provider cache -------------------------------- */
+
+/**
+ * The macro indicators Alpha Vantage publishes, cached for every user.
+ *
+ * There is no user data in this table — the values are the same for every
+ * trader — so it is read-only from the app's side and never scoped by user.
+ */
+export const newsMacro = pgTable("news_macro", {
+  /** The key the indicator is cached under, e.g. "cpi". */
+  indicator: text("indicator").primaryKey(),
+  title: text("title").notNull(),
+  currency: text("currency").notNull().default("USD"),
+  impact: text("impact").$type<NewsImpact>().notNull().default("medium"),
+  /** The unit Alpha Vantage reports the values in. */
+  unit: text("unit"),
+  /** The period the latest value belongs to. */
+  latestDate: date("latest_date"),
+  latestValue: numeric("latest_value", { precision: 18, scale: 5, mode: "number" }),
+  /** The period before it. */
+  previousDate: date("previous_date"),
+  previousValue: numeric("previous_value", { precision: 18, scale: 5, mode: "number" }),
+  /** The last few values, newest first. */
+  history: jsonb("history")
+    .$type<{ date: string; value: number }[]>()
+    .notNull()
+    .default(sql`'[]'::jsonb`),
+  /** When the value was last fetched from the provider. */
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * The market headlines the provider published.
+ *
+ * Like the macro values, these carry no user data — every trader reads the
+ * same feed and filters it by their own watchlist.
+ */
+export const newsArticles = pgTable(
+  "news_articles",
+  {
+    id: serial("id").primaryKey(),
+    /** The article's address — the same article is never stored twice. */
+    url: text("url").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary"),
+    /** The outlet the article came from. */
+    source: text("source"),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull(),
+    /** -1 (negative) to 1 (positive). */
+    sentiment: numeric("sentiment", { precision: 6, scale: 4, mode: "number" }),
+    sentimentLabel: text("sentiment_label"),
+    /** The tickers the article mentions, e.g. "FOREX:EUR". */
+    tickers: jsonb("tickers")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    topics: jsonb("topics")
+      .$type<string[]>()
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("news_articles_url_uq").on(t.url),
+    index("news_articles_published_idx").on(t.publishedAt),
+  ],
+);
+
+export type NewsMacro = typeof newsMacro.$inferSelect;
+export type NewsArticle = typeof newsArticles.$inferSelect;
+
 /* --------------------------------- floai ------------------------------------ */
 
 export const floaiConversations = pgTable(
