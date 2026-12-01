@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import {
   accounts,
+  chartPreferences,
   dailyPlans,
   dailyRuleChecks,
   floaiConversations,
@@ -24,6 +25,7 @@ import {
   tradingGoals,
   tradingRules,
   type Account,
+  type ChartPreferences,
   type DailyPlan,
   type DigestPeriod,
   type FloaiConversation,
@@ -226,6 +228,29 @@ export async function getDistinctSymbols(accountId: number): Promise<string[]> {
     .where(and(eq(trades.accountId, accountId), eq(trades.userId, userId)))
     .orderBy(asc(trades.symbol));
   return rows.map((r) => r.symbol);
+}
+
+/** The symbol from the most recently opened trade, for the Chart page default. */
+export async function getRecentSymbol(accountId: number): Promise<string | null> {
+  const userId = await requireUser();
+  const [row] = await db
+    .select({ symbol: trades.symbol })
+    .from(trades)
+    .where(and(eq(trades.accountId, accountId), eq(trades.userId, userId)))
+    .orderBy(desc(trades.openedAt), desc(trades.id))
+    .limit(1);
+  return row?.symbol ?? null;
+}
+
+/** The signed-in user's saved TradingView wrapper setup, or null if unsaved. */
+export async function getChartPreferences(): Promise<ChartPreferences | null> {
+  const userId = await requireUser();
+  const [row] = await db
+    .select()
+    .from(chartPreferences)
+    .where(eq(chartPreferences.userId, userId))
+    .limit(1);
+  return row ?? null;
 }
 
 export async function getJournalEntries() {

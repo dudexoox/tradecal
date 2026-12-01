@@ -57,10 +57,10 @@ function isTheme(value: unknown): value is ChartTheme {
  */
 export function TradeChartWorkspace({
   trade,
-  onOpenTradingView,
+  onOpenChart,
 }: {
   trade: ChartTradeMeta;
-  onOpenTradingView: () => void;
+  onOpenChart: () => void;
 }) {
   const [setup, setSetup] = useState<Setup>({ ...DEFAULT_SETUP, timeframe: defaultTimeframe(trade) });
   const [candles, setCandles] = useState<ChartCandle[]>([]);
@@ -413,11 +413,11 @@ export function TradeChartWorkspace({
                 </span>
                 <p className="text-sm font-semibold">No broker candles for this trade</p>
                 <p className="max-w-sm text-[12px] leading-relaxed text-muted">
-                  {error ?? "Sync the account to pull the candles around this trade, or open the TradingView chart instead."}
+                  {error ?? "Sync the account to pull the candles around this trade, or open it on the Chart page instead."}
                 </p>
-                <button type="button" onClick={onOpenTradingView} className="btn-ghost h-9 px-3 text-[12px]">
-                  <Icon name="chart" size={13} />
-                  Open TradingView
+                <button type="button" onClick={onOpenChart} className="btn-ghost h-9 px-3 text-[12px]">
+                  <Icon name="candles" size={13} />
+                  Open in Chart
                 </button>
               </div>
             )}

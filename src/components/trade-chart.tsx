@@ -1,22 +1,24 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ChartTradeMeta } from "@/lib/chart-workspace";
 import { fmtDateTime, fmtSignedMoney } from "@/lib/format";
 import { Icon } from "./icons";
 import { SymbolLogo } from "./symbol-logo";
-import { TradeAnalyze } from "./trade-analyze";
 import { TradeChartWorkspace } from "./trade-chart-workspace";
 
 /**
- * Opens the chart in a clean fullscreen overlay, so the trade detail page
- * stays focused on the journaling side of the trade. The replay workspace
- * shows the broker candles with the entry and exit marked; the TradingView
- * tab keeps the live chart with its drawing tools.
+ * Opens the trade in a clean fullscreen overlay, so the trade detail page
+ * stays focused on the journaling side of the trade. The overlay replays the
+ * broker candles with the entry and exit marked; the full TradingView chart
+ * lives on its own Chart page, reachable from here.
  */
 export function TradeChart({ trade }: { trade: ChartTradeMeta }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"replay" | "tradingview">("replay");
+  const router = useRouter();
+  const chartHref = `/chart?symbol=${encodeURIComponent(trade.symbol)}`;
 
   useEffect(() => {
     if (!open) return;
@@ -75,26 +77,10 @@ export function TradeChart({ trade }: { trade: ChartTradeMeta }) {
               >
                 {fmtSignedMoney(trade.pnl, trade.currency)}
               </span>
-              <div className="flex items-center gap-0.5 rounded-lg border border-line-2 bg-panel-2/60 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setTab("replay")}
-                  className={`h-7 rounded-md px-3 text-[11px] font-medium transition-colors ${
-                    tab === "replay" ? "bg-white text-fg shadow-sm" : "text-muted hover:text-fg"
-                  }`}
-                >
-                  Replay
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTab("tradingview")}
-                  className={`h-7 rounded-md px-3 text-[11px] font-medium transition-colors ${
-                    tab === "tradingview" ? "bg-white text-fg shadow-sm" : "text-muted hover:text-fg"
-                  }`}
-                >
-                  TradingView
-                </button>
-              </div>
+              <Link href={chartHref} className="btn-ghost h-8 gap-1.5 px-3 text-[11px]">
+                <Icon name="candles" size={13} />
+                Open in Chart
+              </Link>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
@@ -107,11 +93,7 @@ export function TradeChart({ trade }: { trade: ChartTradeMeta }) {
           </header>
 
           <div className="min-h-0 flex-1">
-            {tab === "replay" ? (
-              <TradeChartWorkspace trade={trade} onOpenTradingView={() => setTab("tradingview")} />
-            ) : (
-              <TradeAnalyze trade={trade} fullscreen />
-            )}
+            <TradeChartWorkspace trade={trade} onOpenChart={() => router.push(chartHref)} />
           </div>
         </div>
       )}

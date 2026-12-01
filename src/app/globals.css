@@ -176,3 +176,18 @@
 @media (max-width: 639px) {
   .calendar-cell { min-height: 65px; padding: 5px; border-radius: 5px; }
 }
+
+/* The Chart page owns the whole viewport: no page padding, no bottom scroll. */
+.workspace-inner:has(> .chart-fullbleed) {
+  max-width: none;
+  padding: 0;
+}
+.chart-fullbleed {
+  height: calc(100dvh - 70px);
+}
+@media (max-width: 1023px) {
+  .chart-fullbleed {
+    height: calc(100dvh - 112px);
+  }
+}
+
