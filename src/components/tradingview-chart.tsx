@@ -95,7 +95,9 @@ function applyWidgetAttributes(
   setBoolAttribute(el, "show-date-ranges", true);
   setBoolAttribute(el, "hide-top-toolbar", false);
   setBoolAttribute(el, "hide-legend", false);
-  setBoolAttribute(el, "hide-snapshot-button", true);
+  /* The native snapshot button from TradingView's top toolbar stays visible
+     so traders can capture the chart (UI elements → Snapshots). */
+  setBoolAttribute(el, "hide-snapshot-button", false);
   /* No default indicator (volume) — a clean price chart. */
   setBoolAttribute(el, "hide-volume", true);
   /* The native watchlist and the symbol-details panel from the screenshot. */
