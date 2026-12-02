@@ -57,23 +57,37 @@ export function toTradingViewSymbol(symbol: string): string {
 }
 
 function setBoolAttribute(el: HTMLElement, name: string, value: boolean) {
-  if (value) el.setAttribute(name, "");
-  else el.removeAttribute(name);
+  if (value) {
+    if (!el.hasAttribute(name)) el.setAttribute(name, "");
+  } else {
+    el.removeAttribute(name);
+  }
+}
+
+function setAttribute(el: HTMLElement, name: string, value: string) {
+  if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
 /**
  * The widget reads kebab-case attributes (chartType → chart-type) and treats
- * booleans as presence flags. This is the full analysis layout: symbol search,
- * every drawing tool, date ranges and snapshots. The default volume indicator
- * is removed and chart state is autosaved by the widget. The watchlist is ours,
- * so the widget's own watchlist/details panels stay off.
+ * booleans as presence flags. This is the full analysis layout from the
+ * TradingView chart: symbol search, every drawing tool, date ranges, the
+ * native right-hand watchlist and the symbol-details panel below it. The
+ * default volume indicator is removed and chart state is autosaved by the
+ * widget. The snapshot button is hidden so the app's own compact controls can
+ * sit in the same toolbar strip.
  */
-function applyWidgetAttributes(el: HTMLElement, symbol: string, settings: TvSettings) {
-  el.setAttribute("symbol", symbol);
-  el.setAttribute("interval", settings.interval);
-  el.setAttribute("theme", settings.theme);
-  el.setAttribute("chart-type", settings.chartType);
-  el.setAttribute("timezone", settings.timezone);
+function applyWidgetAttributes(
+  el: HTMLElement,
+  symbol: string,
+  settings: TvSettings,
+  watchlist: string[],
+) {
+  setAttribute(el, "symbol", symbol);
+  setAttribute(el, "interval", settings.interval);
+  setAttribute(el, "theme", settings.theme);
+  setAttribute(el, "chart-type", settings.chartType);
+  setAttribute(el, "timezone", settings.timezone);
 
   /* All drawing tools are always available. */
   setBoolAttribute(el, "show-drawing-toolbar", true);
@@ -81,12 +95,17 @@ function applyWidgetAttributes(el: HTMLElement, symbol: string, settings: TvSett
   setBoolAttribute(el, "show-date-ranges", true);
   setBoolAttribute(el, "hide-top-toolbar", false);
   setBoolAttribute(el, "hide-legend", false);
-  setBoolAttribute(el, "hide-snapshot-button", false);
+  setBoolAttribute(el, "hide-snapshot-button", true);
   /* No default indicator (volume) — a clean price chart. */
   setBoolAttribute(el, "hide-volume", true);
-  /* Our own watchlist sidebar replaces the widget's panels. */
-  setBoolAttribute(el, "show-details", false);
-  setBoolAttribute(el, "show-hotlist", false);
+  /* The native watchlist and the symbol-details panel from the screenshot. */
+  setBoolAttribute(el, "show-details", true);
+  setBoolAttribute(el, "show-hotlist", true);
+
+  /* The native watchlist wants exchange-qualified symbols. */
+  const nextWatchlist = watchlist.map(toTradingViewSymbol).join(",");
+  if (nextWatchlist) setAttribute(el, "watchlist", nextWatchlist);
+  else el.removeAttribute("watchlist");
 
   /* Autosave drawings, indicators and chart properties per browser. */
   setBoolAttribute(el, "store-settings", true);
@@ -94,8 +113,8 @@ function applyWidgetAttributes(el: HTMLElement, symbol: string, settings: TvSett
 
 /**
  * The TradingView Advanced Chart web component, mounted once and updated in
- * place. `symbol` and `settings` are live attributes, so switching a symbol
- * never remounts the chart.
+ * place. `symbol`, `settings` and `watchlist` are live attributes, so switching
+ * a symbol or adding a watchlist row never remounts the chart.
  *
  * The widget also writes its own changes (interval, symbol, …) back onto the
  * element. `onSymbolChange` / `onSettingsChange` report those so the workspace
@@ -104,12 +123,14 @@ function applyWidgetAttributes(el: HTMLElement, symbol: string, settings: TvSett
 export function TradingViewChart({
   symbol,
   settings,
+  watchlist,
   onSymbolChange,
   onSettingsChange,
   className,
 }: {
   symbol: string;
   settings: TvSettings;
+  watchlist: string[];
   onSymbolChange?: (symbol: string) => void;
   onSettingsChange?: (settings: Partial<TvSettings>) => void;
   className?: string;
@@ -122,6 +143,7 @@ export function TradingViewChart({
 
   const settingsRef = useRef(settings);
   const symbolRef = useRef(symbol);
+  const watchlistRef = useRef(watchlist);
   const callbacksRef = useRef({ onSymbolChange, onSettingsChange });
   /** The values we last wrote, so the widget echoing them back is not a change. */
   const writtenRef = useRef<{ symbol: string; settings: TvSettings }>({
@@ -135,6 +157,9 @@ export function TradingViewChart({
   useEffect(() => {
     symbolRef.current = symbol;
   }, [symbol]);
+  useEffect(() => {
+    watchlistRef.current = watchlist;
+  }, [watchlist]);
   useEffect(() => {
     callbacksRef.current = { onSymbolChange, onSettingsChange };
   }, [onSymbolChange, onSettingsChange]);
@@ -156,7 +181,7 @@ export function TradingViewChart({
     const container = containerRef.current;
     if (!scriptReady || !container) return;
     const el = document.createElement(WIDGET_TAG);
-    applyWidgetAttributes(el, symbolRef.current, settingsRef.current);
+    applyWidgetAttributes(el, symbolRef.current, settingsRef.current, watchlistRef.current);
     writtenRef.current = { symbol: symbolRef.current, settings: { ...settingsRef.current } };
     el.style.display = "block";
     el.style.width = "100%";
@@ -173,9 +198,9 @@ export function TradingViewChart({
   useEffect(() => {
     const el = widgetRef.current;
     if (!el) return;
-    applyWidgetAttributes(el, symbol, settings);
+    applyWidgetAttributes(el, symbol, settings, watchlist);
     writtenRef.current = { symbol, settings: { ...settings } };
-  }, [settings, symbol, scriptReady]);
+  }, [settings, symbol, watchlist, scriptReady]);
 
   /* The widget writes user-driven changes back onto the host element. Watch
      those attributes and report only values we did not write ourselves. */
