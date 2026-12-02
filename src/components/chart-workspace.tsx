@@ -12,7 +12,7 @@ import { Icon } from "./icons";
 import { TradingViewChart, toTradingViewSymbol, type TvSettings } from "./tradingview-chart";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
-type OpenPanel = "watchlist" | "settings" | null;
+type OpenPanel = "watchlist" | "settings" | "drawings" | null;
 
 const MAX_WATCHLIST = 30;
 const SYMBOL_PATTERN = /^[A-Z0-9.]{2,12}$/;
@@ -594,10 +594,7 @@ export function ChartWorkspace({
             <Icon name={fullscreen ? "exitFullscreen" : "fit"} size={16} />
           </button>
 
-          {/* App-level custom buttons for UI elements not exposed by the widget
-              (Snapshots, Save layout, Load layout). The native snapshot button
-              remains in the TradingView top toolbar; these give the app its own
-              save/load layout controls. */}
+          {/* Snapshot feedback and the native drawing-deletion workflow. */}
           <div className="pointer-events-auto relative flex items-center gap-0.5">
             <button
               type="button"
@@ -611,7 +608,37 @@ export function ChartWorkspace({
                 <span className="absolute bottom-0 right-0 h-1.5 w-1.5 rounded-full bg-up" />
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => togglePanel("drawings")}
+              aria-label="Delete a drawing"
+              aria-expanded={openPanel === "drawings"}
+              title="Delete a drawing"
+              className={`${controlClass} ${openPanel === "drawings" ? activeControlClass : ""}`}
+            >
+              <Icon name="eraser" size={14} />
+            </button>
           </div>
+
+          {openPanel === "drawings" && (
+            <div
+              role="dialog"
+              aria-label="Delete a drawing"
+              className="pointer-events-auto absolute right-0 top-full mt-1 w-[270px] max-w-[calc(100vw-16px)] rounded-lg border border-line bg-white p-3 text-fg shadow-[0_18px_45px_rgba(15,23,42,0.18)]"
+            >
+              <h2 className="text-[12px] font-semibold tracking-[-0.1px]">Delete a drawing</h2>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-[10.5px] leading-relaxed text-muted">
+                <li>Click the drawing on the chart to select it.</li>
+                <li>
+                  Press <kbd className="rounded border border-line-2 bg-panel-2 px-1 py-0.5 text-[9.5px] text-fg">Delete</kbd>,
+                  or right-click the drawing and choose <span className="font-medium text-fg">Remove</span>.
+                </li>
+              </ol>
+              <p className="mt-2 text-[9.5px] leading-relaxed text-dim">
+                TradingView removes the drawing immediately and autosaves the change.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>
