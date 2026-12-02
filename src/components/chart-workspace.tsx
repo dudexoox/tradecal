@@ -12,7 +12,6 @@ import { Icon } from "./icons";
 import { TradingViewChart, toTradingViewSymbol, type TvSettings } from "./tradingview-chart";
 
 type SaveState = "idle" | "saving" | "saved" | "error";
-type LayoutAction = "idle" | "saving" | "saved" | "error" | "loading";
 type OpenPanel = "watchlist" | "settings" | null;
 
 const MAX_WATCHLIST = 30;
@@ -79,7 +78,6 @@ export function ChartWorkspace({
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [layoutState, setLayoutState] = useState<LayoutAction>("idle");
   const [snapshotTaken, setSnapshotTaken] = useState(false);
 
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -183,56 +181,6 @@ export function ChartWorkspace({
     },
     [persist],
   );
-
-  /* ------------------------------------------------------ save / load layout */
-
-  const saveLayout = useCallback(async () => {
-    const patch: Record<string, unknown> = {
-      interval: settings.interval,
-      theme: settings.theme,
-      chartType: settings.chartType,
-      timezone: settings.timezone,
-      watchlist,
-    };
-    setLayoutState("saving");
-    try {
-      const res = await fetch("/api/chart-preferences", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (!res.ok) throw new Error("save");
-      setLayoutState("saved");
-      setTimeout(() => setLayoutState("idle"), 2000);
-    } catch {
-      setLayoutState("error");
-      setTimeout(() => setLayoutState("idle"), 2000);
-    }
-  }, [settings, watchlist]);
-
-  const loadLayout = useCallback(async () => {
-    setLayoutState("loading");
-    try {
-      const res = await fetch("/api/chart-preferences");
-      if (!res.ok) throw new Error("load");
-      const body = await res.json();
-      const prefs = body.preferences ?? body;
-      const next: Partial<TvSettings> = {};
-      if (prefs.interval) next.interval = prefs.interval as TvInterval;
-      if (prefs.theme) next.theme = prefs.theme as TvTheme;
-      if (prefs.chartType) next.chartType = prefs.chartType as TvChartType;
-      if (prefs.timezone) next.timezone = prefs.timezone as TvTimezone;
-      setSettings((current) => ({ ...current, ...next }));
-      if (Array.isArray(prefs.watchlist)) {
-        setWatchlist(prefs.watchlist.filter((w: string) => SYMBOL_PATTERN.test(w)));
-      }
-      setLayoutState("saved");
-      setTimeout(() => setLayoutState("idle"), 2000);
-    } catch {
-      setLayoutState("error");
-      setTimeout(() => setLayoutState("idle"), 2000);
-    }
-  }, []);
 
   const triggerSnapshot = () => {
     setSnapshotTaken(true);
@@ -662,24 +610,6 @@ export function ChartWorkspace({
               {snapshotTaken && (
                 <span className="absolute bottom-0 right-0 h-1.5 w-1.5 rounded-full bg-up" />
               )}
-            </button>
-            <button
-              type="button"
-              onClick={saveLayout}
-              aria-label="Save layout"
-              title="Save layout"
-              className={`${controlClass} ${layoutState === "saving" ? activeControlClass : ""}`}
-            >
-              <Icon name="download" size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={loadLayout}
-              aria-label="Load layout"
-              title="Load layout"
-              className={`${controlClass} ${layoutState === "loading" ? activeControlClass : ""}`}
-            >
-              <Icon name="folder" size={14} />
             </button>
           </div>
         </div>
