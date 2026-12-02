@@ -21,6 +21,7 @@ const DEFAULTS = {
   chartType: "candles" as const,
   timezone: "Etc/UTC" as const,
   showDrawingToolbar: true,
+  watchlist: [] as string[],
   timeframe: "M15" as const,
   chartStyle: "candles" as const,
   chartTheme: "light" as const,
@@ -29,6 +30,21 @@ const DEFAULTS = {
 };
 
 type PreferencesInput = Partial<typeof DEFAULTS>;
+
+const WATCHLIST_SYMBOL = /^[A-Z0-9.]{2,12}$/;
+
+/** Plain ticker names only: the page owns exchange mapping. */
+function parseWatchlist(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== "string") return null;
+    const symbol = item.trim().toUpperCase();
+    if (!WATCHLIST_SYMBOL.test(symbol)) return null;
+    if (!out.includes(symbol)) out.push(symbol);
+  }
+  return out.slice(0, 30);
+}
 
 function parseInput(value: unknown): PreferencesInput | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -54,6 +70,11 @@ function parseInput(value: unknown): PreferencesInput | null {
   if (raw.showDrawingToolbar !== undefined) {
     if (typeof raw.showDrawingToolbar !== "boolean") return null;
     out.showDrawingToolbar = raw.showDrawingToolbar;
+  }
+  if (raw.watchlist !== undefined) {
+    const watchlist = parseWatchlist(raw.watchlist);
+    if (!watchlist) return null;
+    out.watchlist = watchlist;
   }
 
   /* replay workspace (broker candles) */
@@ -120,6 +141,7 @@ export async function PUT(request: Request) {
     chartType: patch.chartType ?? current?.chartType ?? DEFAULTS.chartType,
     timezone: patch.timezone ?? current?.timezone ?? DEFAULTS.timezone,
     showDrawingToolbar: patch.showDrawingToolbar ?? current?.showDrawingToolbar ?? DEFAULTS.showDrawingToolbar,
+    watchlist: patch.watchlist ?? current?.watchlist ?? DEFAULTS.watchlist,
     timeframe: patch.timeframe ?? current?.timeframe ?? DEFAULTS.timeframe,
     chartStyle: patch.chartStyle ?? current?.chartStyle ?? DEFAULTS.chartStyle,
     chartTheme: patch.chartTheme ?? current?.chartTheme ?? DEFAULTS.chartTheme,
@@ -139,6 +161,7 @@ export async function PUT(request: Request) {
         chartType: values.chartType,
         timezone: values.timezone,
         showDrawingToolbar: values.showDrawingToolbar,
+        watchlist: values.watchlist,
         timeframe: values.timeframe,
         chartStyle: values.chartStyle,
         chartTheme: values.chartTheme,

@@ -185,9 +185,20 @@
 .chart-fullbleed {
   height: calc(100dvh - 70px);
 }
+.chart-fullbleed:fullscreen {
+  width: 100vw;
+  height: 100dvh;
+  background: var(--color-panel);
+}
+.chart-fullbleed:fullscreen::backdrop {
+  background: #0b1220;
+}
 @media (max-width: 1023px) {
   .chart-fullbleed {
     height: calc(100dvh - 112px);
+  }
+  .chart-fullbleed:fullscreen {
+    height: 100dvh;
   }
 }
 

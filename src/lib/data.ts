@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import {
   accounts,
+  chartPreferences,
   dailyPlans,
   dailyRuleChecks,
   floaiConversations,
@@ -24,6 +25,7 @@ import {
   tradingGoals,
   tradingRules,
   type Account,
+  type ChartPreferences,
   type DailyPlan,
   type DigestPeriod,
   type FloaiConversation,
@@ -238,6 +240,17 @@ export async function getRecentSymbol(accountId: number): Promise<string | null>
     .orderBy(desc(trades.openedAt), desc(trades.id))
     .limit(1);
   return row?.symbol ?? null;
+}
+
+/** The signed-in user's saved Chart-page setup, or null if never saved. */
+export async function getChartPreferences(): Promise<ChartPreferences | null> {
+  const userId = await requireUser();
+  const [row] = await db
+    .select()
+    .from(chartPreferences)
+    .where(eq(chartPreferences.userId, userId))
+    .limit(1);
+  return row ?? null;
 }
 
 export async function getJournalEntries() {

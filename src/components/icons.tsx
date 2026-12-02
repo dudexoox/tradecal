@@ -18,6 +18,8 @@ const paths = {
   menu: <path d="M4 7h16M4 12h16M4 17h16"/>,
   panel: <><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></>,
   plus: <path d="M12 5v14M5 12h14"/>,
+  close: <path d="M6 6l12 12M18 6 6 18"/>,
+  exitFullscreen: <><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></>,
   pen: <><path d="m15.5 4.5 4 4M4 20l4.5-1 12-12a2.8 2.8 0 0 0-4-4l-12 12L4 20Z"/><path d="M13.5 20H21"/></>,
   check: <path d="m5 12 4 4L19 6"/>,
   checkCircle: <><circle cx="12" cy="12" r="8.5"/><path d="m8 12 2.5 2.5 5-5"/></>,

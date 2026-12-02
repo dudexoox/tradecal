@@ -224,6 +224,8 @@ export const chartPreferences = pgTable("chart_preferences", {
   chartType: text("chart_type").$type<TvChartType>().notNull().default("candles"),
   timezone: text("timezone").$type<TvTimezone>().notNull().default("Etc/UTC"),
   showDrawingToolbar: boolean("show_drawing_toolbar").notNull().default(true),
+  /** The trader's Chart-page watchlist, in display order. */
+  watchlist: jsonb("watchlist").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   /** Replay workspace: candle timeframe, look and playback. */
   timeframe: text("timeframe").$type<ChartTimeframe>().notNull().default("M15"),
   chartStyle: text("chart_style").$type<ChartStyle>().notNull().default("candles"),

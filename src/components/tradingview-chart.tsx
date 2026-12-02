@@ -2,7 +2,16 @@
 
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
-import type { TvChartType, TvInterval, TvTheme, TvTimezone } from "@/db/schema";
+import {
+  TV_CHART_TYPES,
+  TV_INTERVALS,
+  TV_THEMES,
+  TV_TIMEZONES,
+  type TvChartType,
+  type TvInterval,
+  type TvTheme,
+  type TvTimezone,
+} from "@/db/schema";
 
 /** Wrapper options TradingView exposes as live attributes on the widget. */
 export type TvSettings = {
@@ -30,10 +39,13 @@ export function toTradingViewSymbol(symbol: string): string {
 
   if (s.startsWith("XAUUSD")) return "OANDA:XAUUSD";
   if (s.startsWith("XAGUSD")) return "OANDA:XAGUSD";
-  if (/^(NAS|US100|NDX)/.test(s)) return "OANDA:NAS100USD";
+  if (/^(NAS|US100|NDX)/.test(s)) return "CAPITALCOM:NAS100";
   if (/^(US500|SP500|SPX)/.test(s)) return "SP:SPX";
   if (/^(US30|DOW|DJI)/.test(s)) return "OANDA:US30USD";
-  if (/^(BTC|ETH|SOL)/.test(s)) return `OANDA:${s}`;
+  if (/^(GER40|DAX)/.test(s)) return "OANDA:DE30EUR";
+  if (s.startsWith("BTC")) return "BITSTAMP:BTCUSD";
+  if (s.startsWith("ETH")) return "BITSTAMP:ETHUSD";
+  if (/^(SOL|XRP|ADA|DOGE|DOT|LTC|LINK)/.test(s)) return `COINBASE:${s}`;
 
   for (const pair of [
     "EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD",
@@ -52,15 +64,11 @@ function setBoolAttribute(el: HTMLElement, name: string, value: boolean) {
 /**
  * The widget reads kebab-case attributes (chartType → chart-type) and treats
  * booleans as presence flags. This is the full analysis layout: symbol search,
- * every drawing tool, details, date ranges, snapshots and its own watchlist.
- * The default volume indicator is removed so the chart opens clean.
+ * every drawing tool, date ranges and snapshots. The default volume indicator
+ * is removed and chart state is autosaved by the widget. The watchlist is ours,
+ * so the widget's own watchlist/details panels stay off.
  */
-function applyWidgetAttributes(
-  el: HTMLElement,
-  symbol: string,
-  settings: TvSettings,
-  watchlist: string[],
-) {
+function applyWidgetAttributes(el: HTMLElement, symbol: string, settings: TvSettings) {
   el.setAttribute("symbol", symbol);
   el.setAttribute("interval", settings.interval);
   el.setAttribute("theme", settings.theme);
@@ -70,37 +78,40 @@ function applyWidgetAttributes(
   /* All drawing tools are always available. */
   setBoolAttribute(el, "show-drawing-toolbar", true);
   setBoolAttribute(el, "allow-symbol-change", true);
-  setBoolAttribute(el, "show-details", true);
   setBoolAttribute(el, "show-date-ranges", true);
   setBoolAttribute(el, "hide-top-toolbar", false);
   setBoolAttribute(el, "hide-legend", false);
   setBoolAttribute(el, "hide-snapshot-button", false);
   /* No default indicator (volume) — a clean price chart. */
   setBoolAttribute(el, "hide-volume", true);
+  /* Our own watchlist sidebar replaces the widget's panels. */
+  setBoolAttribute(el, "show-details", false);
+  setBoolAttribute(el, "show-hotlist", false);
 
-  const watched = Array.from(new Set(watchlist.map(toTradingViewSymbol).filter(Boolean)));
-  if (watched.length > 0) el.setAttribute("watchlist", watched.join(","));
-  else el.removeAttribute("watchlist");
-
-  /* The page passes the symbol on every visit; a stored widget symbol must not
-     override it. Wrapper preferences live in chart_preferences instead. */
-  setBoolAttribute(el, "store-settings", false);
+  /* Autosave drawings, indicators and chart properties per browser. */
+  setBoolAttribute(el, "store-settings", true);
 }
 
 /**
  * The TradingView Advanced Chart web component, mounted once and updated in
  * place. `symbol` and `settings` are live attributes, so switching a symbol
  * never remounts the chart.
+ *
+ * The widget also writes its own changes (interval, symbol, …) back onto the
+ * element. `onSymbolChange` / `onSettingsChange` report those so the workspace
+ * can persist them and keep the URL in step.
  */
 export function TradingViewChart({
   symbol,
   settings,
-  watchlist = [],
+  onSymbolChange,
+  onSettingsChange,
   className,
 }: {
   symbol: string;
   settings: TvSettings;
-  watchlist?: string[];
+  onSymbolChange?: (symbol: string) => void;
+  onSettingsChange?: (settings: Partial<TvSettings>) => void;
   className?: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -111,7 +122,12 @@ export function TradingViewChart({
 
   const settingsRef = useRef(settings);
   const symbolRef = useRef(symbol);
-  const watchlistRef = useRef(watchlist);
+  const callbacksRef = useRef({ onSymbolChange, onSettingsChange });
+  /** The values we last wrote, so the widget echoing them back is not a change. */
+  const writtenRef = useRef<{ symbol: string; settings: TvSettings }>({
+    symbol,
+    settings: { ...settings },
+  });
 
   useEffect(() => {
     settingsRef.current = settings;
@@ -120,8 +136,8 @@ export function TradingViewChart({
     symbolRef.current = symbol;
   }, [symbol]);
   useEffect(() => {
-    watchlistRef.current = watchlist;
-  }, [watchlist]);
+    callbacksRef.current = { onSymbolChange, onSettingsChange };
+  }, [onSymbolChange, onSettingsChange]);
 
   /* The widget script is a module; wait for the custom element definition
      whether Script loaded it now or it was already cached on the page. */
@@ -140,7 +156,8 @@ export function TradingViewChart({
     const container = containerRef.current;
     if (!scriptReady || !container) return;
     const el = document.createElement(WIDGET_TAG);
-    applyWidgetAttributes(el, symbolRef.current, settingsRef.current, watchlistRef.current);
+    applyWidgetAttributes(el, symbolRef.current, settingsRef.current);
+    writtenRef.current = { symbol: symbolRef.current, settings: { ...settingsRef.current } };
     el.style.display = "block";
     el.style.width = "100%";
     el.style.height = "100%";
@@ -156,8 +173,64 @@ export function TradingViewChart({
   useEffect(() => {
     const el = widgetRef.current;
     if (!el) return;
-    applyWidgetAttributes(el, symbol, settings, watchlist);
-  }, [settings, symbol, watchlist, scriptReady]);
+    applyWidgetAttributes(el, symbol, settings);
+    writtenRef.current = { symbol, settings: { ...settings } };
+  }, [settings, symbol, scriptReady]);
+
+  /* The widget writes user-driven changes back onto the host element. Watch
+     those attributes and report only values we did not write ourselves. */
+  useEffect(() => {
+    const el = widgetRef.current;
+    if (!el || !scriptReady) return;
+
+    const observer = new MutationObserver(() => {
+      const written = writtenRef.current;
+      const symbolValue = el.getAttribute("symbol") ?? "";
+      if (symbolValue && symbolValue !== written.symbol) {
+        written.symbol = symbolValue;
+        callbacksRef.current.onSymbolChange?.(symbolValue);
+      }
+
+      const next: Partial<TvSettings> = {};
+      const interval = el.getAttribute("interval") ?? "";
+      const theme = el.getAttribute("theme") ?? "";
+      const chartType = el.getAttribute("chart-type") ?? "";
+      const timezone = el.getAttribute("timezone") ?? "";
+
+      if (
+        (TV_INTERVALS as readonly string[]).includes(interval) &&
+        interval !== written.settings.interval
+      ) {
+        next.interval = interval as TvInterval;
+      }
+      if ((TV_THEMES as readonly string[]).includes(theme) && theme !== written.settings.theme) {
+        next.theme = theme as TvTheme;
+      }
+      if (
+        (TV_CHART_TYPES as readonly string[]).includes(chartType) &&
+        chartType !== written.settings.chartType
+      ) {
+        next.chartType = chartType as TvChartType;
+      }
+      if (
+        (TV_TIMEZONES as readonly string[]).includes(timezone) &&
+        timezone !== written.settings.timezone
+      ) {
+        next.timezone = timezone as TvTimezone;
+      }
+
+      if (Object.keys(next).length > 0) {
+        written.settings = { ...written.settings, ...next };
+        callbacksRef.current.onSettingsChange?.(next);
+      }
+    });
+
+    observer.observe(el, {
+      attributes: true,
+      attributeFilter: ["symbol", "interval", "theme", "chart-type", "timezone"],
+    });
+    return () => observer.disconnect();
+  }, [scriptReady]);
 
   return (
     <div className={className ?? "relative h-full w-full"}>
